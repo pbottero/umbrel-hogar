@@ -5,8 +5,9 @@ services:
       APP_PORT: 8470
 
   memoria:
-    # Al publicar una versión se fija también su huella: ghcr.io/pbottero/hogar-memoria:1.0.0@sha256:…
-    image: ghcr.io/pbottero/hogar-memoria:1.0.0
+    # PENDIENTE: al publicar la versión, cambiar PENDIENTE por la huella que deja el flujo «Publicar imagen» en
+    # su resumen. Hasta entonces esta app no se puede instalar (y la prueba de huellas falla a propósito).
+    image: ghcr.io/pbottero/hogar-memoria:1.0.0@sha256:PENDIENTE
     user: "1000:1000"
     restart: on-failure
     init: true

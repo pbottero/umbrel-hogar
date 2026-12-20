@@ -1,0 +1,11 @@
+# Avisos semanales de versiones nuevas de las acciones de GitHub y de la imagen base de Python.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /servicio
+    schedule:
+      interval: weekly

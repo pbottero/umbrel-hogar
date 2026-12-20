@@ -20,6 +20,9 @@ jobs:
           python-version: "3.13"
       - name: Pruebas
         working-directory: servicio
+        env:
+          # La huella de la imagen aún no existe: es lo que se va a publicar.
+          HOGAR_PUBLICANDO: "1"
         run: python -W error::ResourceWarning -m unittest discover -s pruebas -t .
 
   publicar:
@@ -28,6 +31,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,8 +69,25 @@ jobs:
             org.opencontainers.image.source=https://github.com/pbottero/tienda-hogar
             org.opencontainers.image.licenses=MIT
             org.opencontainers.image.version=${{ steps.version.outputs.version }}
+      - name: Atestación firmada de cómo se construyó
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/pbottero/hogar-memoria
+          subject-digest: ${{ steps.imagen.outputs.digest }}
+          push-to-registry: true
       - name: Huella para fijarla en docker-compose.yml
         env:
           VERSION: ${{ steps.version.outputs.version }}
           HUELLA: ${{ steps.imagen.outputs.digest }}
-        run: echo "ghcr.io/pbottero/hogar-memoria:${VERSION}@${HUELLA}" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          {
+            echo "### Huella de la imagen"
+            echo ""
+            echo "Cambia en hogar-memoria/docker-compose.yml la línea de la imagen por:"
+            echo ""
+            echo '```'
+            echo "    image: ghcr.io/pbottero/hogar-memoria:${VERSION}@${HUELLA}"
+            echo '```'
+            echo ""
+            echo "Comprobar: gh attestation verify oci://ghcr.io/pbottero/hogar-memoria@${HUELLA} --owner pbottero"
+          } >> "$GITHUB_STEP_SUMMARY"

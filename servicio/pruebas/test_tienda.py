@@ -1,6 +1,7 @@
 """Comprobaciones de los ficheros de la tienda y de los flujos de GitHub (sin dependencias: texto y regex)."""
 
 import base64
+import os
 import re
 import unittest
 from pathlib import Path
@@ -26,6 +27,34 @@ class Tienda(unittest.TestCase):
         self.assertIn("deterministicPassword: true", self.manifiesto)
         self.assertIn('defaultUsername: ""', self.manifiesto)
         self.assertIn("permissions: []", self.manifiesto)
+
+    # ------------------------------------------------------------------------------------------------------
+    # PENDIENTE A PROPÓSITO: falla hasta que se ponga en docker-compose.yml la huella real de la imagen publicada
+    # (la deja el flujo «Publicar imagen» en su resumen). Solo se salta mientras se publica (HOGAR_PUBLICANDO=1).
+    # ------------------------------------------------------------------------------------------------------
+    @unittest.skipIf(os.environ.get("HOGAR_PUBLICANDO") == "1", "al publicar todavía no existe la huella")
+    def test_PENDIENTE_todas_las_imagenes_fijadas_por_su_huella(self):
+        imagenes = re.findall(r"^\s*image:\s*(\S+)", self.compose, re.M)
+        self.assertEqual(len(imagenes), 2)
+        for imagen in imagenes:
+            self.assertRegex(imagen, r"@sha256:[0-9a-f]{64}$",
+                             f"PENDIENTE: fijar la huella de {imagen.split('@')[0]} (está en el resumen del flujo)")
+
+    def test_la_imagen_principal_espera_su_huella(self):
+        self.assertRegex(self.compose, rf"image: ghcr\.io/pbottero/hogar-memoria:{re.escape(config.VERSION)}"
+                                       r"@sha256:(PENDIENTE|[0-9a-f]{64})\n")
+
+    def test_publicar_deja_la_huella_y_la_atestacion(self):
+        flujo = (RAIZ / ".github" / "workflows" / "publicar.yml").read_text()
+        self.assertIn("HOGAR_PUBLICANDO: \"1\"", flujo)
+        self.assertIn("uses: actions/attest-build-provenance@", flujo)
+        self.assertIn("push-to-registry: true", flujo)
+        self.assertIn("id-token: write", flujo)
+        self.assertIn("attestations: write", flujo)
+        self.assertIn("GITHUB_STEP_SUMMARY", flujo)
+        dependabot = (RAIZ / ".github" / "dependabot.yml").read_text()
+        for ecosistema, carpeta in (("github-actions", "/"), ("docker", "/servicio")):
+            self.assertRegex(dependabot, rf"package-ecosystem: {ecosistema}\n\s+directory: {carpeta}\n")
 
     def test_icono_es_el_svg_del_repositorio(self):
         icono = re.search(r"^icon: data:image/svg\+xml;base64,(\S+)$", self.manifiesto, re.M).group(1)
