@@ -1,0 +1,39 @@
+name: Pruebas
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions: {}
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Pruebas
+        working-directory: servicio
+        run: python -W error::ResourceWarning -m unittest discover -s pruebas -t .
+
+  imagen:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Construir la imagen (sin publicarla)
+        run: docker build -t hogar-memoria:prueba servicio
+      - name: Arranca sin root y se niega sin contraseña
+        run: |
+          test "$(docker image inspect hogar-memoria:prueba --format '{{.Config.User}}')" = "1000:1000"
+          if docker run --rm --read-only hogar-memoria:prueba; then exit 1; fi
