@@ -24,6 +24,32 @@ class Direcciones(unittest.TestCase):
             with self.assertRaises(Invalido, msg=mala):
                 ha.validar_direccion(mala)
 
+    def test_nombres_largos_sin_congelar_el_servicio(self):
+        # M2: antes, 60 letras y un carácter no válido tardaban horas (ReDoS) y paraban todo el proceso.
+        # Se prueba en otro proceso con plazo, para que un fallo no cuelgue las pruebas.
+        import subprocess
+        import sys
+        codigo = ("import time\nfrom hogar_memoria import ha\nfrom hogar_memoria.validacion import Invalido\n"
+                  "casos = ['http://' + 'a' * 60 + '_:8123', 'http://' + 'a-' * 90 + '_', 'http://' + 'a' * 10000 + '_',\n"
+                  "         'http://' + ('a' * 61 + '.') * 3 + '_']\n"
+                  "inicio = time.monotonic()\n"
+                  "for c in casos:\n"
+                  "    try:\n        ha.validar_direccion(c)\n        raise SystemExit('aceptada: ' + c[:40])\n"
+                  "    except Invalido:\n        pass\n"
+                  "for h in ('a' * 10000 + '_', ('a' * 63 + '.') * 160, 'a' + '-' * 9998 + '_'):\n"
+                  "    assert not ha.host_valido(h)\n"
+                  "print(time.monotonic() - inicio)\n")
+        r = subprocess.run([sys.executable, "-c", codigo], cwd=Path(__file__).resolve().parents[1],
+                           capture_output=True, text=True, timeout=10)
+        self.assertEqual(r.returncode, 0, r.stderr[-300:])
+        self.assertLess(float(r.stdout), 0.1)
+
+    def test_nombres_validos_etiqueta_a_etiqueta(self):
+        for bueno in ("host.docker.internal", "homeassistant", "ha-1.casa.lan", "a" * 63 + ".lan", "x1", "a"):
+            self.assertTrue(ha.host_valido(bueno), bueno)
+        for malo in ("-ha", "ha-", "ha..lan", "a" * 64, "ha_1", "ha.-x", "", ".", ("a" * 63 + ".") * 4 + "a"):
+            self.assertFalse(ha.host_valido(malo), malo)
+
     def test_nombres_que_resuelven_fuera_no_conectan(self):
         with self.assertRaises(PermissionError):
             ha._conectar("localhost", 8123, 2)

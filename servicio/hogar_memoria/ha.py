@@ -26,6 +26,7 @@ _LECTURAS = re.compile(r"^/api/(states|config|stream\?restrict=[a-z_,]{1,120}|"
                        r"history/period/[0-9A-Za-z:.%-]{10,40}\?[A-Za-z0-9_.,=&%:-]{1,4000})$")
 _CGNAT = ipaddress.ip_network("100.64.0.0/10")
 _TOKEN = re.compile(r"^[A-Za-z0-9._-]{20,1000}$")
+_ETIQUETA = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 EVENTOS = "state_changed,call_service,automation_triggered,script_started"
 MAX_RESPUESTA = 32 * 1024 * 1024
 MAX_LINEA_SSE = 1024 * 1024
@@ -45,6 +46,12 @@ def ip_permitida(texto: str) -> bool:
     if ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_reserved:
         return False
     return ip.is_private or (ip.version == 4 and ip in _CGNAT)
+
+
+def host_valido(host: str) -> bool:
+    """Nombre de equipo, etiqueta a etiqueta: sin cuantificadores anidados, tarda lo mismo con cualquier entrada."""
+    h = host[:-1] if host.endswith(".") else host
+    return 0 < len(h) <= 253 and all(_ETIQUETA.fullmatch(e) for e in h.split("."))
 
 
 def validar_direccion(texto: str) -> str:
@@ -68,7 +75,7 @@ def validar_direccion(texto: str) -> str:
         es_ip = False
     if es_ip and not ip_permitida(host):
         raise Invalido("solo direcciones de la red de casa")
-    if not es_ip and not re.fullmatch(r"[a-z0-9]([a-z0-9-]{0,62}\.?)*[a-z0-9]", host):
+    if not es_ip and not host_valido(host):
         raise Invalido("dirección no válida")
     alojamiento = f"[{host}]" if ":" in host else host
     return f"{u.scheme}://{alojamiento}:{puerto or (443 if u.scheme == 'https' else 80)}"
