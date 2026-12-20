@@ -30,6 +30,7 @@ class Memoria:
         self._conectado_desde: int | None = None
         self._cache_resumen: dict = {}
         self._cache_estado = (0.0, {})
+        self._purga_nonces = 0.0
         self.parar = threading.Event()
 
     # ---------------------------------------------------------------- zona horaria
@@ -45,11 +46,14 @@ class Memoria:
 
     # ---------------------------------------------------------------- lo que llega de la app
     def nonce_nuevo(self, nonce: str) -> bool:
-        """Nonces de un solo uso, guardados en la base para que sigan valiendo tras un reinicio."""
+        """Nonces de un solo uso, guardados en la base para que sigan valiendo tras un reinicio.
+        Los caducados se purgan como mucho una vez por minuto, no en cada petición."""
         ahora = tiempo.ahora_ms()
+        purgar = time.monotonic() - self._purga_nonces > 60
         with self.base.escribir() as c:
-            if c.execute("SELECT COUNT(*) FROM nonces").fetchone()[0] > 200_000:
+            if purgar:
                 c.execute("DELETE FROM nonces WHERE caduca < ?", (ahora,))
+                self._purga_nonces = time.monotonic()
             return c.execute("INSERT OR IGNORE INTO nonces(nonce, caduca) VALUES(?, ?)",
                              (nonce, ahora + 2 * (firma.MARGEN_S + 60) * 1000)).rowcount == 1
 

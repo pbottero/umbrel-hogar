@@ -57,6 +57,10 @@ class Direcciones(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 ha._conectar("casa.example", 80, 2)
 
+    def test_ha_falso_escucha_solo_en_el_propio_equipo(self):
+        from . import ha_falso
+        self.assertEqual(ha_falso.argumentos([]).direccion, "127.0.0.1")
+
     def test_token(self):
         self.assertEqual(ha.validar_token(" " + TOKEN + " "), TOKEN)
         for malo in ("corto", "con espacios dentro de el token largo", "x" * 1001, "a\nb" * 10):

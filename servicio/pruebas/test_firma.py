@@ -1,3 +1,4 @@
+import secrets
 import socket
 import time
 import unittest
@@ -58,6 +59,25 @@ class FirmaEnLaApi(ConServicio):
         nonce = "c" * 32
         self.assertEqual(self.cliente.pedir("GET", "/v1/estado", nonce=nonce)[0], 200)
         self.assertEqual(self.cliente.pedir("GET", "/v1/estado", nonce=nonce)[0], 401)
+
+    def test_nonces_sin_contar_en_cada_peticion(self):
+        # Informativo: nada de COUNT(*) sobre nonces en cada petición; los caducados se purgan de vez en cuando.
+        sentencias = []
+        self.memoria.base._c.set_trace_callback(sentencias.append)
+        try:
+            with self.memoria.base.escribir() as c:
+                c.execute("INSERT INTO nonces(nonce, caduca) VALUES('viejo', 1)")
+            self.memoria._purga_nonces = 0.0  # como si hubiera pasado el rato
+            self.assertTrue(self.memoria.nonce_nuevo("e" * 32))
+            self.assertFalse(self.memoria.nonce_nuevo("e" * 32))
+            for _ in range(20):
+                self.memoria.nonce_nuevo(secrets.token_hex(16))
+        finally:
+            self.memoria.base._c.set_trace_callback(None)
+        self.assertFalse([s for s in sentencias if "COUNT" in s.upper()])
+        self.assertEqual(sum("DELETE FROM nonces" in s for s in sentencias), 1)
+        with self.memoria.base.leer() as c:
+            self.assertIsNone(c.execute("SELECT 1 FROM nonces WHERE nonce='viejo'").fetchone())
 
     def test_nonce_sobrevive_a_un_reinicio(self):
         nonce = "d" * 32

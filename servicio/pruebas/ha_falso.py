@@ -157,13 +157,19 @@ class _Manejador(BaseHTTPRequestHandler):
         self._json(400, {"message": "Service not found"})
 
 
-def principal():
-    """Modo suelto: enciende y apaga cosas de vez en cuando para la prueba de punta a punta."""
+def argumentos(lista=None):
     p = argparse.ArgumentParser()
     p.add_argument("--puerto", type=int, default=8123)
     p.add_argument("--token", default=TOKEN)
-    a = p.parse_args()
-    ha = HaFalso(("0.0.0.0", a.puerto), a.token)
+    # Solo en el propio equipo, salvo que se pida otra cosa (por ejemplo, dentro de un contenedor de prueba).
+    p.add_argument("--direccion", default="127.0.0.1")
+    return p.parse_args(lista)
+
+
+def principal():
+    """Modo suelto: enciende y apaga cosas de vez en cuando para la prueba de punta a punta."""
+    a = argumentos()
+    ha = HaFalso((a.direccion, a.puerto), a.token)
     ahora = datetime.now(timezone.utc)
     ha.historial = {"light.salon": [(iso(ahora - timedelta(days=2, hours=h)), "on" if h % 2 else "off")
                                     for h in range(20, 0, -1)]}

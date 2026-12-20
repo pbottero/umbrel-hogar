@@ -75,7 +75,10 @@ services:
         while :; do
           f="$$(cat /modelos/activo 2>/dev/null)"
           if [ "$$MODELO" = activado ]; then
-            case "$$f" in modelo-[0-9a-f]*.gguf) [ -s "/modelos/$$f" ] && [ -s /modelos/clave ] && break ;; esac
+            case "$$f" in
+              */*) ;;
+              modelo-[0-9a-f][0-9a-f]*.gguf) [ -s "/modelos/$$f" ] && [ -s /modelos/clave ] && break ;;
+            esac
           fi
           sleep 30
         done

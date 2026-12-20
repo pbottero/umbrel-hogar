@@ -40,6 +40,28 @@ class Tienda(unittest.TestCase):
         bloque_modelo = self.compose.split("  modelo:\n", 1)[1].split("\nnetworks:", 1)[0]
         self.assertNotIn("ports:", bloque_modelo)
 
+    def test_el_modelo_solo_arranca_un_fichero_de_su_carpeta(self):
+        # Informativo: en el `case`, `*` también admite «/»; se rechaza antes cualquier nombre con «/».
+        import os
+        import subprocess
+        import tempfile
+        orden = self.compose.split("      - |\n", 1)[1].split("    healthcheck:", 1)[0]
+        orden = "\n".join(l[8:] for l in orden.splitlines()).replace("$$", "$")
+        with tempfile.TemporaryDirectory() as d:
+            orden = orden.replace("/modelos", d).replace("sleep 30", "exit 3")
+            orden = orden.split("exec /app/llama-server", 1)[0] + 'echo "lanza $f"\n'
+            os.makedirs(f"{d}/modelo-0")
+            for nombre in ("modelo-ab12.gguf", "clave", "modelo-0/x.gguf"):
+                with open(f"{d}/{nombre}", "w") as f:
+                    f.write("x")
+            for activo, lanza in (("modelo-ab12.gguf", True), ("modelo-0/x.gguf", False), ("modelo-.gguf", False),
+                                  ("../modelo-ab12.gguf", False), ("modelo-zz.gguf", False)):
+                with open(f"{d}/activo", "w") as f:
+                    f.write(activo)
+                r = subprocess.run(["/bin/sh", "-c", orden], env={"MODELO": "activado", "PATH": "/usr/bin:/bin"},
+                                   capture_output=True, text=True, timeout=10)
+                self.assertEqual(r.returncode == 0 and "lanza" in r.stdout, lanza, (activo, r.stdout, r.stderr))
+
     def test_contenedores_endurecidos(self):
         for servicio in ("memoria", "modelo"):
             bloque = self.compose.split(f"  {servicio}:\n", 1)[1].split("\n\n", 1)[0]
