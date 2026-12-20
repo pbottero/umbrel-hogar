@@ -18,6 +18,7 @@ services:
     tmpfs:
       - /tmp:size=16m,mode=1777
     mem_limit: 300m
+    memswap_limit: 300m
     # Hasta 96 conexiones a la API, 8 al panel y unos pocos hilos propios.
     pids_limit: 160
     cpus: 1.0

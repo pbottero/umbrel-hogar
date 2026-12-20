@@ -51,6 +51,7 @@ class HaFalso(ThreadingHTTPServer):
         self.redirigir = False
         self.historial: dict = {}  # entidad -> [(iso, estado)]
         self.estados = list(ESTADOS)
+        self.cuerpo_estados: bytes | None = None  # para servir una respuesta grande ya preparada
 
     def handle_error(self, peticion, direccion):
         pass  # conexiones cortadas al acabar cada prueba
@@ -102,6 +103,15 @@ class _Manejador(BaseHTTPRequestHandler):
         if u.path == "/api/config":
             return self._json(200, {"time_zone": "Europe/Madrid", "latitude": 10.0, "longitude": 20.0})
         if u.path == "/api/states":
+            if self.server.cuerpo_estados is not None:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(self.server.cuerpo_estados)))
+                self.end_headers()
+                vista = memoryview(self.server.cuerpo_estados)
+                for i in range(0, len(vista), 1 << 20):
+                    self.wfile.write(vista[i:i + (1 << 20)])
+                return
             return self._json(200, self.server.estados)
         if u.path.startswith("/api/history/period/"):
             q = parse_qs(u.query)

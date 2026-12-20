@@ -220,6 +220,41 @@ class ConHomeAssistantFalso(ConServicio):
         self.conectar(token="otro-token-0123456789abcdef")
         self.assertEqual(self.memoria.conector.estado, "sin permiso")
 
+    def test_estados_grandes_se_leen_uno_a_uno(self):
+        # B4: un Home Assistant muy grande (unos 40 MB de /api/states) no se carga entero en memoria.
+        import tracemalloc
+        relleno = "x" * 10_000
+        grandes = [estado(f"sensor.s{i}", "21.5", {"device_class": "temperature", "unit_of_measurement": "°C",
+                                                  "friendly_name": f"Sensor {i}", "entity_picture": relleno})
+                   for i in range(4000)]
+        self.ha.cuerpo_estados = json.dumps(grandes).encode()
+        del grandes
+        self.assertGreater(len(self.ha.cuerpo_estados), 32 * 1024 * 1024)
+        cliente = ha.ClienteHA(self.direccion, TOKEN)
+        tracemalloc.start()
+        try:
+            estados = cliente.estados()
+            _, pico = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertEqual(len(estados), 4000)
+        self.assertEqual(estados[7]["attributes"], {"device_class": "temperature", "unit_of_measurement": "°C",
+                                                    "friendly_name": "Sensor 7"})
+        self.assertLess(pico, 16 * 1024 * 1024)
+
+    def test_estados_con_un_elemento_enorme_o_sin_fin(self):
+        cliente = ha.ClienteHA(self.direccion, TOKEN)
+        self.ha.cuerpo_estados = json.dumps([estado("sensor.a", "1", {"x": "y" * (2 * 1024 * 1024)})]).encode()
+        with self.assertRaises(ConnectionError):
+            cliente.estados()
+        self.ha.cuerpo_estados = b"[" + b"{\"entity_id\": \"sensor.a\"}," * 10
+        with self.assertRaises((ConnectionError, ValueError)):
+            cliente.estados()
+        with mock.patch.object(ha, "MAX_ESTADOS", 1000):
+            self.ha.cuerpo_estados = json.dumps([estado(f"sensor.s{i}", "1") for i in range(100)]).encode()
+            with self.assertRaises(ConnectionError):
+                cliente.estados()
+
     def test_redirecciones_no_se_siguen(self):
         self.ha.redirigir = True
         cliente = ha.ClienteHA(self.direccion, TOKEN)

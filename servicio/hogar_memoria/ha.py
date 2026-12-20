@@ -6,6 +6,7 @@
   `shell_command.hogar_enviar`.
 """
 
+import codecs
 import http.client
 import ipaddress
 import json
@@ -28,7 +29,11 @@ _CGNAT = ipaddress.ip_network("100.64.0.0/10")
 _TOKEN = re.compile(r"^[A-Za-z0-9._-]{20,1000}$")
 _ETIQUETA = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 EVENTOS = "state_changed,call_service,automation_triggered,script_started"
-MAX_RESPUESTA = 32 * 1024 * 1024
+MAX_RESPUESTA = 16 * 1024 * 1024
+# /api/states se lee entidad a entidad (puede pesar decenas de MB) y de cada una se guarda solo lo que se usa.
+MAX_ESTADOS = 128 * 1024 * 1024
+MAX_ELEMENTO = 1024 * 1024
+ATRIBUTOS = ("friendly_name", "device_class", "unit_of_measurement", "current_temperature", "temperature", "brightness")
 MAX_LINEA_SSE = 1024 * 1024
 
 
@@ -79,6 +84,62 @@ def validar_direccion(texto: str) -> str:
         raise Invalido("dirección no válida")
     alojamiento = f"[{host}]" if ":" in host else host
     return f"{u.scheme}://{alojamiento}:{puerto or (443 if u.scheme == 'https' else 80)}"
+
+
+def recortar(e: dict) -> dict:
+    """De un estado de Home Assistant, solo lo que usa el servicio."""
+    a = e.get("attributes")
+    return {"entity_id": e.get("entity_id"), "state": e.get("state"), "last_changed": e.get("last_changed"),
+            "last_updated": e.get("last_updated"),
+            "attributes": {k: a[k] for k in ATRIBUTOS if k in a} if isinstance(a, dict) else {}}
+
+
+def elementos_json(leer, maximo_total: int, maximo_elemento: int):
+    """Genera uno a uno los elementos de una lista JSON, leyendo a trozos: nunca está entera en memoria."""
+    decodificador, analizador = codecs.getincrementaldecoder("utf-8")(), json.JSONDecoder()
+    texto, i, total, abierta, acabado = "", 0, 0, False, False
+
+    def mas():
+        nonlocal texto, i, total, acabado
+        trozo = leer(65536)
+        total += len(trozo)
+        if total > maximo_total:
+            raise ConnectionError("respuesta demasiado grande")
+        acabado = not trozo
+        texto, i = texto[i:] + decodificador.decode(trozo, final=acabado), 0
+
+    while True:
+        while True:
+            while i < len(texto) and (texto[i] in " \t\r\n" or (abierta and texto[i] == ",")):
+                i += 1
+            if i < len(texto) or acabado:
+                break
+            mas()
+        if i >= len(texto):
+            raise ConnectionError("respuesta cortada")
+        if not abierta:
+            if texto[i] != "[":
+                raise ConnectionError("no es una lista")
+            abierta, i = True, i + 1
+            continue
+        if texto[i] == "]":
+            return
+        try:
+            objeto, fin = analizador.raw_decode(texto, i)
+        except json.JSONDecodeError:
+            if acabado:
+                raise ConnectionError("respuesta no válida") from None
+            if len(texto) - i > maximo_elemento:
+                raise ConnectionError("elemento demasiado grande") from None
+            mas()
+            continue
+        if fin == len(texto) and not acabado and not isinstance(objeto, (dict, list)):
+            mas()  # un número o una palabra puede seguir en el trozo siguiente
+            continue
+        if fin - i > maximo_elemento:
+            raise ConnectionError("elemento demasiado grande")
+        i = fin
+        yield objeto
 
 
 def validar_token(token: str) -> str:
@@ -199,8 +260,11 @@ class ClienteHA:
         return json.loads(datos)
 
     def estados(self) -> list:
-        d = self.json("/api/states")
-        return d if isinstance(d, list) else []
+        con, r = self._pedir("GET", "/api/states")
+        try:
+            return [recortar(e) for e in elementos_json(r.read, MAX_ESTADOS, MAX_ELEMENTO) if isinstance(e, dict)]
+        finally:
+            con.close()
 
     def zona(self) -> str | None:
         d = self.json("/api/config")
@@ -341,7 +405,7 @@ class Conector(threading.Thread):
         if not isinstance(entidad, str):
             return
         if isinstance(nuevo.get("attributes"), dict):
-            self._clases[entidad] = nuevo["attributes"]
+            self._clases[entidad] = recortar(nuevo)["attributes"]
         hora = casa_ha.hora_estado(nuevo) or tiempo.ahora_ms()
         self.ultimo = max(self.ultimo or 0, hora)
         lotes = []

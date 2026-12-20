@@ -43,7 +43,7 @@ class Tienda(unittest.TestCase):
     def test_contenedores_endurecidos(self):
         for servicio in ("memoria", "modelo"):
             bloque = self.compose.split(f"  {servicio}:\n", 1)[1].split("\n\n", 1)[0]
-            for linea in ('user: "1000:1000"', "read_only: true", "- ALL", "no-new-privileges:true", "mem_limit:",
+            for linea in ('user: "1000:1000"', "read_only: true", "- ALL", "no-new-privileges:true", "mem_limit:", "memswap_limit:",
                           "pids_limit:", "cpus:", "healthcheck:"):
                 self.assertIn(linea, bloque, f"{servicio}: {linea}")
 
