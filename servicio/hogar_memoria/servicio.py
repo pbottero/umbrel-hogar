@@ -1,0 +1,218 @@
+"""El núcleo: guarda lo que llega, sabe la zona horaria de la casa y programa el trabajo de cada noche."""
+
+import json
+import threading
+import time
+from collections import Counter
+
+from . import almacen, base as base_, config, firma, gestor as gestor_, modelo as modelo_, resumen, tiempo
+from .ha import Configuracion, Conector
+from .validacion import Invalido, registro as validar_registro, medida as validar_medida
+
+HORA_NOCHE = 3 * 60 + 30
+
+
+class Memoria:
+    def __init__(self, ajustes: config.Ajustes, con_modelo: bool = True):
+        self.ajustes = ajustes
+        self.base = base_.Base(ajustes.datos / "memoria.sqlite")
+        self.config_ha = Configuracion(ajustes.datos)
+        self.conector = Conector(self, self.config_ha)
+        self.modelo = modelo_.Modelo(ajustes) if (con_modelo and ajustes.modelo) else None
+        if not ajustes.modelo:
+            modelo_.quitar(ajustes.carpeta_modelo)
+        self.gestor = gestor_.Gestor(self)
+        self._conectado_desde: int | None = None
+        self._cache_resumen: dict = {}
+        self._cache_estado = (0.0, {})
+        self.parar = threading.Event()
+
+    # ---------------------------------------------------------------- zona horaria
+    def zona(self):
+        for nombre in (self.base.ajuste("zona"), self.base.ajuste("zona_ha"), self.ajustes.zona, "Etc/UTC"):
+            z = tiempo.zona(nombre)
+            if z:
+                return z
+
+    def zona_ha(self, nombre: str) -> None:
+        if tiempo.zona(nombre) and self.base.ajuste("zona_ha") != nombre:
+            self.base.poner_ajuste("zona_ha", nombre)
+
+    # ---------------------------------------------------------------- lo que llega de la app
+    def nonce_nuevo(self, nonce: str) -> bool:
+        """Nonces de un solo uso, guardados en la base para que sigan valiendo tras un reinicio."""
+        ahora = tiempo.ahora_ms()
+        with self.base.escribir() as c:
+            if c.execute("SELECT COUNT(*) FROM nonces").fetchone()[0] > 200_000:
+                c.execute("DELETE FROM nonces WHERE caduca < ?", (ahora,))
+            return c.execute("INSERT OR IGNORE INTO nonces(nonce, caduca) VALUES(?, ?)",
+                             (nonce, ahora + 2 * (firma.MARGEN_S + 60) * 1000)).rowcount == 1
+
+    def registros(self, cuerpo: dict) -> dict:
+        if not isinstance(cuerpo, dict):
+            raise Invalido("cuerpo no válido")
+        lista, medidas = cuerpo.get("registros") or [], cuerpo.get("medidas") or []
+        if not isinstance(lista, list) or not isinstance(medidas, list) or len(lista) > 500 or len(medidas) > 2000:
+            raise Invalido("demasiados registros")
+        validos, rechazados = [], []
+        for bruto in lista:
+            try:
+                validos.append(validar_registro(bruto))
+            except Invalido as e:
+                rid = bruto.get("id") if isinstance(bruto, dict) and isinstance(bruto.get("id"), str) else None
+                rechazados.append({"id": (rid or "")[:64], "motivo": str(e)})
+        buenas = []
+        for bruta in medidas:
+            try:
+                buenas.append(validar_medida(bruta))
+            except Invalido:
+                pass  # una medida mala no tumba el lote
+        zonas = Counter(r["zona"] for r in validos if r["zona"])
+        if zonas:
+            mas, veces = zonas.most_common(1)[0]
+            if veces * 2 >= len(validos) and self.base.ajuste("zona") != mas:
+                self.base.poner_ajuste("zona", mas)
+        z, llegada = self.zona(), tiempo.ahora_ms()
+        guardadas = 0
+        with self.base.escribir() as c:
+            for r in validos:
+                almacen.guardar_registro(c, r, z, llegada)
+            for m in buenas:
+                sid = almacen.sujeto_por_clave(c, m["sujeto"])
+                guardadas += almacen.guardar_medida(c, sid, m["metrica"], m["hora"], m["valor"])
+        return {"recibidos": [r["id"] for r in validos], "rechazados": rechazados, "medidas": guardadas}
+
+    def catalogo(self, cat: dict) -> dict:
+        with self.base.escribir() as c:
+            almacen.guardar_catalogo(c, cat, tiempo.ahora_ms())
+        return {}
+
+    def sugerencias(self) -> dict:
+        return {"sugerencias": self.gestor.vivas()}
+
+    def responder(self, sid: str, r: dict) -> bool:
+        return self.gestor.responder(sid, r)
+
+    def resumen(self, dias: int) -> dict:
+        ahora = time.monotonic()
+        guardado = self._cache_resumen.get(dias)
+        if guardado and ahora - guardado[0] < 60:
+            return guardado[1]
+        r = resumen.calcular(self.base, self.zona(), dias)
+        self._cache_resumen[dias] = (ahora, r)
+        return r
+
+    def estado(self) -> dict:
+        if time.monotonic() - self._cache_estado[0] < 15:
+            datos = dict(self._cache_estado[1])
+        else:
+            with self.base.leer() as c:
+                n_reg, desde = c.execute("SELECT COUNT(*), MIN(hora) FROM registros").fetchone()
+                n_med = c.execute("SELECT COUNT(*) FROM medidas").fetchone()[0]
+            datos = {"registros": n_reg, "medidas": n_med, "desde": desde, "tamano": self.base.tamano()}
+            self._cache_estado = (time.monotonic(), datos)
+        modelo_estado = self.modelo.estado if self.modelo else "apagado"
+        return {"version": config.VERSION, **datos,
+                "ha": {"estado": self.conector.estado, "ultimo": self.conector.ultimo or self.base.ajuste("ha_ultimo")},
+                "modelo": {"estado": modelo_estado, "nombre": config.MODELO_NOMBRE},
+                "copia": self.base.ajuste("copia")}
+
+    def borrar(self, tipo: str, valor) -> dict:
+        with self.base.escribir() as c:
+            n = almacen.borrar(c, tipo, valor, self.zona())
+        self._cache_resumen.clear()
+        self._cache_estado = (0.0, {})
+        # Las copias guardaban lo borrado: se quitan y se hace una nueva.
+        self.base.vaciar_wal()
+        self.base.borrar_copias(self.ajustes.carpeta_copias)
+        threading.Thread(target=self._copiar, daemon=True, name="copia").start()
+        return {"borrados": n}
+
+    # ---------------------------------------------------------------- lo que llega de Home Assistant
+    def ingresar_ha(self, lotes: list) -> None:
+        z, llegada = self.zona(), tiempo.ahora_ms()
+        with self.base.escribir() as c:
+            for lote in lotes:
+                if lote[0] == "registro":
+                    r = dict(lote[2])
+                    r["sujeto"] = lote[1]
+                    almacen.guardar_registro(c, r, z, llegada)
+                elif lote[0] == "medida":
+                    sid = almacen.sujeto_id(c, lote[1])
+                    almacen.guardar_medida(c, sid, lote[2], lote[3], lote[4])
+                elif lote[0] == "callado":
+                    sid = almacen.sujeto_id(c, lote[1])
+                    c.execute("UPDATE sujetos SET callado_desde = COALESCE(callado_desde, ?) WHERE id = ?", (lote[2], sid))
+            # Lo que vuelve a dar señales deja de estar callado.
+            vivos = {lote[1]["entidad"] for lote in lotes if lote[0] in ("registro", "medida")}
+            for entidad in vivos:
+                c.execute("UPDATE sujetos SET callado_desde = NULL WHERE entidad = ? AND callado_desde IS NOT NULL",
+                          (entidad,))
+
+    def importado(self, n: int) -> None:
+        if n > 500:
+            self.base.poner_ajuste("analizar", True)
+
+    def ha_conectado_desde(self) -> int | None:
+        if self.conector.estado == "conectado":
+            self._conectado_desde = self._conectado_desde or tiempo.ahora_ms()
+        else:
+            self._conectado_desde = None
+        return self._conectado_desde
+
+    def avisar(self, datos: dict) -> bool:
+        return self.conector.avisar(datos)
+
+    # ---------------------------------------------------------------- trabajo periódico
+    def _copiar(self) -> None:
+        try:
+            self.base.poner_ajuste("copia", self.base.copiar(self.ajustes.carpeta_copias))
+        except Exception as e:
+            print(f"copia: no se pudo hacer ({type(e).__name__})", flush=True)
+
+    def noche(self) -> None:
+        """Una vez al día, de madrugada: limpieza, copia, análisis completo y textos."""
+        ahora = tiempo.ahora_ms()
+        with self.base.escribir() as c:
+            # El texto de la voz se borra a los 90 días; queda qué se pidió y si funcionó.
+            c.execute("""UPDATE registros SET datos = json_remove(datos, '$.texto') WHERE grupo = 'voz'
+                         AND hora < ? AND json_extract(datos, '$.texto') IS NOT NULL""", (ahora - 90 * tiempo.DIA_MS,))
+            c.execute("DELETE FROM nonces WHERE caduca < ?", (ahora,))
+        self._copiar()
+        self.gestor.noche()
+        self._agrupar_voz()
+        self.base.poner_ajuste("analizar", False)
+
+    def _agrupar_voz(self) -> None:
+        """Con el modelo activo: agrupa por temas las frases de voz no entendidas de la última semana."""
+        if not self.modelo:
+            return
+        r = resumen.calcular(self.base, self.zona(), 7)
+        frases = r["voz"]["no_entendido"][:12]
+        if len(frases) < 3:
+            return
+        lista = [f["texto"] for f in frases]
+        grupos = modelo_.validar_voz(self.modelo.json(modelo_.SISTEMA_VOZ, {"frases": [{"n": i + 1, "texto": t}
+                                                                                      for i, t in enumerate(lista)]},
+                                                      modelo_.esquema_voz(lista)), frases)
+        if grupos:
+            with self.base.escribir() as c:
+                c.execute("INSERT INTO textos(clave, hora, cuerpo) VALUES('voz:temas', ?, ?) ON CONFLICT(clave) DO UPDATE "
+                          "SET hora = excluded.hora, cuerpo = excluded.cuerpo",
+                          (tiempo.ahora_ms(), json.dumps(grupos, ensure_ascii=False)))
+
+    def bucle(self) -> None:
+        """Cada minuto lo barato (`ahora`, `raro`, avisos); una vez al día, lo de madrugada."""
+        while not self.parar.is_set():
+            try:
+                z = self.zona()
+                local = tiempo.local(tiempo.ahora_ms(), z)
+                hoy = local.date().isoformat()
+                if (local.hour * 60 + local.minute >= HORA_NOCHE and self.base.ajuste("noche") != hoy) \
+                        or self.base.ajuste("analizar"):
+                    self.base.poner_ajuste("noche", hoy)
+                    self.noche()
+                self.gestor.tick()
+            except Exception as e:
+                print(f"motor: {type(e).__name__}", flush=True)
+            self.parar.wait(60)

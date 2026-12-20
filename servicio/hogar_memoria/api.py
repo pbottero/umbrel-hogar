@@ -1,0 +1,94 @@
+"""API para Hogar: rutas fijas, todo firmado (peticiones y respuestas), errores sin detalles."""
+
+import re
+import threading
+from urllib.parse import parse_qsl
+
+from . import firma, validacion
+from .red import Peticion, Respuesta, Rechazo, error, json_respuesta
+
+MAX_CUERPO = {"/v1/registros": 2 * 1024 * 1024, "/v1/catalogo": 1024 * 1024}
+MAX_CUERPO_PEQUENO = 16 * 1024
+_RESPUESTA = re.compile(r"^/v1/sugerencias/([0-9a-fA-F-]{36})/respuesta$")
+RUTAS = {"/v1/registros": "POST", "/v1/catalogo": "PUT", "/v1/sugerencias": "GET", "/v1/resumen": "GET",
+         "/v1/estado": "GET", "/v1/borrar": "POST"}
+
+
+class Api:
+    def __init__(self, memoria, clave: str):
+        self.m, self._clave = memoria, clave
+        self.freno = firma.Freno()
+        # Pocos cuerpos grandes a la vez: la memoria del contenedor es pequeña.
+        self._grandes = threading.BoundedSemaphore(4)
+
+    def atender(self, p: Peticion) -> Respuesta:
+        if self.freno.frenada(p.ip):
+            return error(429)
+        fecha, nonce, firma_ = (p.cabeceras.get(k) for k in ("x-hogar-fecha", "x-hogar-nonce", "x-hogar-firma"))
+        if not firma.cabeceras_validas(fecha, nonce, firma_):
+            self.freno.fallo(p.ip)
+            return error(401)
+        maximo = MAX_CUERPO.get(p.ruta, MAX_CUERPO_PEQUENO)
+        largo = p.cabeceras.get("content-length", "0")
+        grande = largo.isascii() and largo.isdecimal() and int(largo) > 65536
+        if grande and not self._grandes.acquire(timeout=10):
+            return error(503)
+        try:
+            try:
+                cuerpo = p.leer_cuerpo(maximo)
+            except Rechazo as r:
+                return error(r.codigo)
+            if not firma.firma_correcta(self._clave, p.metodo, p.objetivo, fecha, nonce, cuerpo, firma_):
+                self.freno.fallo(p.ip)
+                return error(401)
+            if not self.m.nonce_nuevo(nonce):
+                self.freno.fallo(p.ip)
+                return error(401)
+            codigo, datos = self._ruta(p, cuerpo)
+        finally:
+            if grande:
+                self._grandes.release()
+        r = json_respuesta(codigo, datos)
+        return Respuesta(r.codigo, r.cuerpo,
+                         {**r.cabeceras, "X-Hogar-Firma": firma.firmar_respuesta(self._clave, codigo, nonce, r.cuerpo)})
+
+    def _ruta(self, p: Peticion, cuerpo: bytes) -> tuple[int, dict]:
+        metodo_ok = RUTAS.get(p.ruta)
+        m = _RESPUESTA.match(p.ruta)
+        if metodo_ok is None and m is None:
+            return 404, {"error": "no existe"}
+        if (m and p.metodo != "POST") or (metodo_ok and p.metodo != metodo_ok):
+            return 405, {"error": "método no permitido"}
+        try:
+            consulta = dict(parse_qsl(p.consulta, keep_blank_values=True, strict_parsing=False, max_num_fields=10))
+            if p.ruta == "/v1/estado":
+                return 200, self.m.estado()
+            if p.ruta == "/v1/sugerencias":
+                if "aparato" in consulta:
+                    validacion.identificador(consulta["aparato"], "aparato")
+                if "persona" in consulta:
+                    validacion.clave(consulta["persona"], "persona")
+                return 200, self.m.sugerencias()
+            if p.ruta == "/v1/resumen":
+                dias = consulta.get("dias", "7")
+                if dias not in ("7", "30", "365"):
+                    return 400, {"error": "dias no válido"}
+                return 200, self.m.resumen(int(dias))
+            datos = validacion.leer_json(cuerpo)
+            if p.ruta == "/v1/registros":
+                return 200, self.m.registros(datos)
+            if p.ruta == "/v1/catalogo":
+                return 200, self.m.catalogo(validacion.catalogo(datos))
+            if p.ruta == "/v1/borrar":
+                return 200, self.m.borrar(*validacion.borrado(datos))
+            r = validacion.respuesta(datos)  # su `id` es el de la respuesta (para no contarla dos veces)
+            if not self.m.responder(m.group(1).lower(), r):
+                return 404, {"error": "no existe"}
+            return 200, {}
+        except validacion.Invalido as e:
+            return 400, {"error": str(e)[:80]}
+        except ValueError:
+            return 400, {"error": "petición no válida"}
+        except Exception as e:
+            print(f"api: error interno ({type(e).__name__})", flush=True)
+            return 500, {"error": "error interno"}
