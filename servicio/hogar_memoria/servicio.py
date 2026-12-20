@@ -5,7 +5,7 @@ import threading
 import time
 from collections import Counter
 
-from . import almacen, base as base_, config, firma, gestor as gestor_, modelo as modelo_, resumen, tiempo, tls
+from . import almacen, base as base_, claves, config, firma, gestor as gestor_, modelo as modelo_, resumen, tiempo, tls
 from .ha import Configuracion, Conector
 from .validacion import Invalido, registro as validar_registro, medida as validar_medida
 
@@ -16,6 +16,8 @@ class Memoria:
     def __init__(self, ajustes: config.Ajustes, con_modelo: bool = True):
         self.ajustes = ajustes
         self.base = base_.Base(ajustes.datos / "memoria.sqlite")
+        # Clave de la API (derivada de la contraseña de Umbrel con una sal que se cambia desde la página).
+        self.clave_api = claves.ClaveApi(ajustes.clave, ajustes.datos)
         # Certificado propio de la API (HTTPS); la app fija su huella, que va en /v1/estado.
         self.tls, self.certificado = tls.preparar(ajustes.datos / "tls")
         self.config_ha = Configuracion(ajustes.datos)

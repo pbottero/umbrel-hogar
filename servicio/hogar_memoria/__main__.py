@@ -17,7 +17,7 @@ def main() -> int:
         print(f"No arranca: {e}", file=sys.stderr, flush=True)
         return 2
     memoria = Memoria(ajustes)
-    servidor_api = red.Servidor(("0.0.0.0", ajustes.puerto_api), api.Api(memoria, ajustes.clave).atender,
+    servidor_api = red.Servidor(("0.0.0.0", ajustes.puerto_api), api.Api(memoria, memoria.clave_api.actual).atender,
                                 tls=memoria.tls)
     vista = panel.Panel(memoria)
     servidor_panel = red.Servidor(("0.0.0.0", ajustes.puerto_panel), vista.atender, max_conexiones=8, max_por_ip=8,

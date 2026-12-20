@@ -66,7 +66,8 @@ class Https(ConServicio):
 
     def setUp(self):
         super().setUp()
-        self.api = api.Api(self.memoria, CLAVE)
+        self.clave = self.memoria.clave_api.actual()
+        self.api = api.Api(self.memoria, self.memoria.clave_api.actual)
         self.servidor = red.Servidor(("127.0.0.1", 0), self.api.atender, tls=self.memoria.tls)
         threading.Thread(target=self.servidor.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
         self.puerto = self.servidor.server_address[1]
@@ -78,7 +79,7 @@ class Https(ConServicio):
 
     def test_estado_dice_el_certificado_y_el_cliente_lo_fija(self):
         guardadas = []
-        c = ClienteFijado("127.0.0.1", self.puerto, CLAVE, guardar_huella=guardadas.append)
+        c = ClienteFijado("127.0.0.1", self.puerto, self.clave, guardar_huella=guardadas.append)
         codigo, datos = c.pedir("GET", "/v1/estado")
         self.assertEqual(codigo, 200)
         self.assertEqual(datos["certificado"], self.memoria.certificado)
@@ -86,7 +87,7 @@ class Https(ConServicio):
         self.assertEqual(c.pedir("GET", "/v1/resumen?dias=7")[0], 200)
 
     def test_con_otro_certificado_fijado_vuelve_a_fijar_con_la_firma(self):
-        c = ClienteFijado("127.0.0.1", self.puerto, CLAVE, huella="0" * 64)
+        c = ClienteFijado("127.0.0.1", self.puerto, self.clave, huella="0" * 64)
         self.assertEqual(c.pedir("GET", "/v1/estado")[0], 200)
         self.assertEqual(c.huella, self.memoria.certificado)
 
@@ -100,7 +101,7 @@ class Https(ConServicio):
         # Un intermediario que reenvía la respuesta firmada enseña su propio certificado: no coincide.
         self.memoria.certificado = "ab" * 32
         self.memoria._cache_estado = (0.0, {})
-        c = ClienteFijado("127.0.0.1", self.puerto, CLAVE)
+        c = ClienteFijado("127.0.0.1", self.puerto, self.clave)
         with self.assertRaises(ErrorDeFijado):
             c.pedir("GET", "/v1/estado")
         self.assertIsNone(c.huella)
@@ -135,7 +136,7 @@ class Https(ConServicio):
         mudas = [socket.create_connection(("127.0.0.1", self.puerto)) for _ in range(4)]
         try:
             inicio = time.monotonic()
-            c = ClienteFijado("127.0.0.1", self.puerto, CLAVE)
+            c = ClienteFijado("127.0.0.1", self.puerto, self.clave)
             self.assertEqual(c.pedir("GET", "/v1/estado")[0], 200)
             self.assertLess(time.monotonic() - inicio, 2)
             for s in mudas:

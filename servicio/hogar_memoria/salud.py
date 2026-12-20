@@ -12,13 +12,16 @@ import sys
 import time
 from pathlib import Path
 
-from . import firma, tls
+from . import claves, firma, tls
 
 
 def main() -> int:
-    clave = os.environ.get("APP_PASSWORD", "")
     puerto = int(os.environ.get("HOGAR_PUERTO_API", "8471"))
     datos = Path(os.environ.get("HOGAR_DATOS", "/data"))
+    sal = claves.leer_sal(datos)
+    if sal is None:
+        return 1
+    clave = claves.derivar(os.environ.get("APP_PASSWORD", ""), sal)
     fecha, nonce = str(int(time.time())), secrets.token_hex(16)
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE  # se compara la huella, como hace la app

@@ -15,8 +15,11 @@ RUTAS = {"/v1/registros": "POST", "/v1/catalogo": "PUT", "/v1/sugerencias": "GET
 
 
 class Api:
-    def __init__(self, memoria, clave: str):
-        self.m, self._clave = memoria, clave
+    def __init__(self, memoria, clave):
+        """`clave`: la clave tal cual o una función que da la actual (se lee en cada petición: si cambia,
+        la anterior deja de valer en el acto)."""
+        self.m = memoria
+        self._clave_actual = clave if callable(clave) else (lambda: clave)
         self.freno = firma.Freno()
         # Pocos cuerpos grandes a la vez: la memoria del contenedor es pequeña.
         self._grandes = threading.BoundedSemaphore(4)
@@ -31,6 +34,7 @@ class Api:
             self.freno.fallo(p.ip)
             return error(no_autorizado)
         maximo = MAX_CUERPO_PEQUENO if frenada else MAX_CUERPO.get(p.ruta, MAX_CUERPO_PEQUENO)
+        clave = self._clave_actual()
         largo = p.cabeceras.get("content-length", "0")
         grande = largo.isascii() and largo.isdecimal() and int(largo) > 65536
         if grande and not self._grandes.acquire(timeout=10):
@@ -40,7 +44,7 @@ class Api:
                 cuerpo = p.leer_cuerpo(maximo)
             except Rechazo as r:
                 return error(429 if frenada and r.codigo == 413 else r.codigo)
-            if not firma.firma_correcta(self._clave, p.metodo, p.objetivo, fecha, nonce, cuerpo, firma_):
+            if not firma.firma_correcta(clave, p.metodo, p.objetivo, fecha, nonce, cuerpo, firma_):
                 self.freno.fallo(p.ip)
                 return error(no_autorizado)
             if not self.m.nonce_nuevo(nonce):
@@ -52,7 +56,7 @@ class Api:
                 self._grandes.release()
         r = json_respuesta(codigo, datos)
         return Respuesta(r.codigo, r.cuerpo,
-                         {**r.cabeceras, "X-Hogar-Firma": firma.firmar_respuesta(self._clave, codigo, nonce, r.cuerpo)})
+                         {**r.cabeceras, "X-Hogar-Firma": firma.firmar_respuesta(clave, codigo, nonce, r.cuerpo)})
 
     def _ruta(self, p: Peticion, cuerpo: bytes) -> tuple[int, dict]:
         metodo_ok = RUTAS.get(p.ruta)
