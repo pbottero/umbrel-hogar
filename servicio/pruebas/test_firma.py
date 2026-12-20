@@ -85,8 +85,18 @@ class FirmaEnLaApi(ConServicio):
         malo = type(self.cliente)(self.cliente.puerto, clave="e" * 64)
         for _ in range(10):
             self.assertEqual(malo.pedir("GET", "/v1/estado")[0], 401)
-        # Frenada: ni siquiera una petición buena pasa hasta que acabe la ventana.
-        self.assertEqual(self.cliente.pedir("GET", "/v1/estado")[0], 429)
+        # Frenada: lo que no venga bien firmado recibe 429, sin firma.
+        self.assertEqual(malo.pedir("GET", "/v1/estado")[:2], (429, {"error": "demasiados intentos"}))
+        # M3: quien está en la misma IP no puede dejar fuera a la app: lo pequeño y bien firmado pasa.
+        codigo, datos, valida = self.cliente.pedir("GET", "/v1/estado")
+        self.assertEqual((codigo, valida), (200, True))
+        self.assertEqual(self.cliente.pedir("POST", "/v1/registros", {"registros": [registro_casa("luz", "on", 1)]})[0], 200)
+        # Lo grande no se lee mientras dure el freno, aunque venga firmado.
+        grande = {"registros": [registro_casa("luz", "on", 1, nombre="x" * 70) for _ in range(200)]}
+        self.assertEqual(self.cliente.pedir("POST", "/v1/registros", grande)[0], 429)
+        # Seguir fallando lo mantiene frenado.
+        self.assertEqual(malo.pedir("GET", "/v1/estado")[0], 429)
+        self.assertTrue(self.api.freno.frenada("127.0.0.1"))
 
     def test_sin_cabecera_de_version(self):
         import http.client

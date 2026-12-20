@@ -22,13 +22,15 @@ class Api:
         self._grandes = threading.BoundedSemaphore(4)
 
     def atender(self, p: Peticion) -> Respuesta:
-        if self.freno.frenada(p.ip):
-            return error(429)
+        # Una IP frenada (por ejemplo, porque alguien de la misma red prueba claves) no deja fuera a la app:
+        # sigue pudiendo mandar peticiones pequeñas bien firmadas. Lo demás recibe 429 sin leerse.
+        frenada = self.freno.frenada(p.ip)
+        no_autorizado = 429 if frenada else 401
         fecha, nonce, firma_ = (p.cabeceras.get(k) for k in ("x-hogar-fecha", "x-hogar-nonce", "x-hogar-firma"))
         if not firma.cabeceras_validas(fecha, nonce, firma_):
             self.freno.fallo(p.ip)
-            return error(401)
-        maximo = MAX_CUERPO.get(p.ruta, MAX_CUERPO_PEQUENO)
+            return error(no_autorizado)
+        maximo = MAX_CUERPO_PEQUENO if frenada else MAX_CUERPO.get(p.ruta, MAX_CUERPO_PEQUENO)
         largo = p.cabeceras.get("content-length", "0")
         grande = largo.isascii() and largo.isdecimal() and int(largo) > 65536
         if grande and not self._grandes.acquire(timeout=10):
@@ -37,13 +39,13 @@ class Api:
             try:
                 cuerpo = p.leer_cuerpo(maximo)
             except Rechazo as r:
-                return error(r.codigo)
+                return error(429 if frenada and r.codigo == 413 else r.codigo)
             if not firma.firma_correcta(self._clave, p.metodo, p.objetivo, fecha, nonce, cuerpo, firma_):
                 self.freno.fallo(p.ip)
-                return error(401)
+                return error(no_autorizado)
             if not self.m.nonce_nuevo(nonce):
                 self.freno.fallo(p.ip)
-                return error(401)
+                return error(no_autorizado)
             codigo, datos = self._ruta(p, cuerpo)
         finally:
             if grande:
