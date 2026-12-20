@@ -3,7 +3,7 @@
 Si encuentras un fallo de seguridad, no abras una incidencia pública: usa «Report a vulnerability» en la
 pestaña Security de este repositorio (aviso privado de GitHub).
 
-Cómo está pensado:
+## Cómo está pensado
 
 - Los datos se guardan solo en el Umbrel. La única conexión hacia internet es la descarga opcional del modelo, de
   una revisión fija de Hugging Face y comprobada por su SHA-256.
@@ -13,12 +13,39 @@ Cómo está pensado:
 - Además, cada petición lleva una firma HMAC con la clave de la app, con hora y número de un solo uso, y las
   respuestas van firmadas. Hay freno por intentos fallidos (que no bloquea lo bien firmado) y límites de tamaño,
   tiempo y conexiones.
+- La clave de la app no es la contraseña de Umbrel: sale de ella y de una sal al azar guardada en el Umbrel. La
+  enseña la página de la app, que tiene un botón «Cambiar clave»: la anterior deja de valer en el acto.
 - Con Home Assistant se habla por la dirección que se ponga en la página. Si es `http://` y Home Assistant está en
   otro equipo, ese tráfico va sin cifrar por la red de casa; con `host.docker.internal` no sale del Umbrel.
-- La página (puerto 8470) solo atiende al acceso de Umbrel, sin JavaScript, con CSP estricta y protección CSRF.
-  El token de Home Assistant se guarda con permisos 600 y nunca se enseña.
 - De Home Assistant solo se lee; la única escritura posible es `shell_command.hogar_enviar`. Solo se conecta a
   direcciones de la red de casa y no sigue redirecciones.
-- Contenedores sin root, de solo lectura, sin capacidades y con límites de memoria y procesos. El del modelo no
-  tiene puertos ni salida a internet.
-- Imágenes y acciones de GitHub fijadas por su huella; sin dependencias de terceros en Python.
+- Contenedores sin root, de solo lectura, sin capacidades y con límites de memoria (sin intercambio) y procesos.
+  El del modelo no tiene puertos ni salida a internet.
+- Acciones de GitHub e imágenes de terceros fijadas por su huella; la imagen propia se fija en cuanto se publica
+  (ver «Publicar»). Sin dependencias de terceros en Python.
+
+## Lo que hay que saber
+
+- **La página de la app confía en el propio Umbrel.** Solo atiende a lo que llega por la pasarela de Docker con
+  las cabeceras que pone el acceso de Umbrel, y los cambios piden además el token CSRF. Pero cualquier programa que
+  corra en el propio Umbrel con red del anfitrión puede imitar eso, leer la clave y cambiar la conexión con Home
+  Assistant. Es el mismo modelo que el resto de apps de Umbrel: el equipo se da por fiable.
+- **El token de Home Assistant tiene que ser de administrador.** Home Assistant solo deja seguir los cambios en
+  directo (`/api/stream`) a un administrador, así que no se puede usar un usuario limitado. Con ese token se puede
+  llamar a cualquier servicio de Home Assistant; este código solo deja llamar a `shell_command.hogar_enviar`, pero
+  quien ejecute código dentro del contenedor podría usarlo. Conviene crear un usuario administrador propio para
+  este servicio, para poder retirarle el token y ver lo que hace en el registro de Home Assistant. El token se
+  guarda en `data/home-assistant.json` (600) y entra en las copias de seguridad de Umbrel.
+- **Nada se borra solo con el paso del tiempo** (salvo el texto de la voz, a los 90 días). La página y
+  `/v1/estado` dicen cuánto ocupan los datos y cuánto espacio queda.
+- **Borrar** una persona, un aparato o un día lo quita de la base y de las copias propias del servicio. Las copias
+  de seguridad que haga Umbrel por su cuenta no se tocan.
+
+## Publicar
+
+1. Etiquetar `vX.Y.Z` (igual que `VERSION` en `servicio/hogar_memoria/config.py`). El flujo «Publicar imagen»
+   construye la imagen para amd64 y arm64, firma su procedencia y deja la huella en su resumen.
+2. Poner el paquete `hogar-memoria` de GHCR como público.
+3. Cambiar `@sha256:PENDIENTE` en `hogar-memoria/docker-compose.yml` por esa huella. Hasta entonces la prueba
+   `test_PENDIENTE_todas_las_imagenes_fijadas_por_su_huella` falla a propósito.
+4. Comprobar: `gh attestation verify oci://ghcr.io/pbottero/hogar-memoria@sha256:… --owner pbottero`.

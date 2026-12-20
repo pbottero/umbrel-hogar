@@ -23,7 +23,8 @@ la frase preparada.
 1. En Umbrel, App Store → menú → Tiendas de la comunidad, añade `https://github.com/pbottero/tienda-hogar`.
 2. Instala **Memoria de Hogar**.
 3. Ábrela y conecta Home Assistant (dirección de la red de casa y un token de larga duración de un administrador).
-4. En la app Hogar, pon la dirección del Umbrel, el puerto **8471** y la contraseña que enseña Umbrel para esta app.
+4. En la app Hogar, pon la dirección del Umbrel, el puerto **8471** y la clave que enseña la página de la app
+   (no la contraseña de Umbrel). La primera vez, Hogar fija el certificado del servicio comprobándolo con esa clave.
 
 | Puerto | Para qué |
 |---|---|
@@ -39,7 +40,12 @@ cd servicio
 python3.13 -m unittest discover -s pruebas -t .
 ```
 
-Las imágenes se publican en `ghcr.io/pbottero/hogar-memoria` al etiquetar una versión (`v1.0.0`).
+Las imágenes se publican en `ghcr.io/pbottero/hogar-memoria` al etiquetar una versión (`v1.0.0`); los pasos
+están en [SECURITY.md](SECURITY.md#publicar). Hasta fijar la huella de la imagen en `docker-compose.yml`, una
+prueba falla a propósito (`test_PENDIENTE_…`).
+
+`servicio/pruebas/cliente_prueba.py` es un cliente de ejemplo que hace lo mismo que la app: HTTPS con el
+certificado fijado según el contrato y cada petición firmada.
 
 ## Licencia
 
