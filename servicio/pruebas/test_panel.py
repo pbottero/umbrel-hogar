@@ -24,13 +24,17 @@ class Panel(ConServicio):
         super().tearDown()
 
     def pedir(self, metodo, ruta, campos=None, cabeceras=None):
+        """Como llega por el acceso de Umbrel: con X-Forwarded-For y X-Forwarded-Host (None quita una cabecera)."""
         con = http.client.HTTPConnection("127.0.0.1", self.puerto, timeout=5)
         cuerpo = urlencode(campos).encode() if campos is not None else None
-        h = {"Host": f"127.0.0.1:{self.puerto}", **({"Content-Type": "application/x-www-form-urlencoded"} if cuerpo else {}),
-             **(cabeceras or {})}
-        con.request(metodo, ruta, body=cuerpo, headers=h)
+        host = f"127.0.0.1:{self.puerto}"
+        h = {"Host": host, "X-Forwarded-For": "192.168.1.30", "X-Forwarded-Host": host, "X-Forwarded-Proto": "http",
+             **({"Content-Type": "application/x-www-form-urlencoded"} if cuerpo else {}), **(cabeceras or {})}
+        con.request(metodo, ruta, body=cuerpo, headers={k: v for k, v in h.items() if v is not None})
         r = con.getresponse()
-        return r.status, dict(r.getheaders()), r.read().decode()
+        resultado = r.status, dict(r.getheaders()), r.read().decode()
+        con.close()
+        return resultado
 
     def csrf(self):
         _, _, html = self.pedir("GET", "/")
@@ -107,3 +111,38 @@ class Panel(ConServicio):
                  "eth0\t000015AC\t00000000\t0001\n")
         with mock.patch("builtins.open", mock.mock_open(read_data=tabla)):
             self.assertEqual(panel.pasarelas(), {"172.21.0.1"})
+
+    def test_ensena_la_clave_y_la_cambia(self):
+        vieja = self.memoria.clave_api.actual()
+        _, _, html = self.pedir("GET", "/")
+        self.assertIn(vieja, html)
+        self.assertIn("Cambiar clave", html)
+        self.assertIn(self.memoria.certificado[:16], html.replace(":", "").lower())
+        # Sin CSRF, o desde otro sitio, no cambia.
+        self.assertEqual(self.pedir("POST", "/clave", {})[0], 403)
+        self.assertEqual(self.pedir("POST", "/clave", {"csrf": self.csrf()}, {"Sec-Fetch-Site": "cross-site"})[0], 403)
+        self.assertEqual(self.pedir("GET", "/clave")[0], 405)
+        self.assertEqual(self.memoria.clave_api.actual(), vieja)
+        codigo, h, _ = self.pedir("POST", "/clave", {"csrf": self.csrf()}, {"Sec-Fetch-Site": "same-origin"})
+        self.assertEqual((codigo, h["Location"]), (303, "/?m=clave"))
+        nueva = self.memoria.clave_api.actual()
+        self.assertNotEqual(nueva, vieja)
+        _, _, html = self.pedir("GET", "/?m=clave")
+        self.assertIn(nueva, html)
+        self.assertNotIn(vieja, html)
+
+    def test_sin_pasar_por_el_acceso_de_umbrel_no_cambia_nada(self):
+        # B2: además de venir de la pasarela, tiene que traer las cabeceras que pone el acceso de Umbrel.
+        self.memoria.config_ha.guardar("http://192.168.1.10:8123", TOKEN)
+        vieja = self.memoria.clave_api.actual()
+        csrf = self.csrf()
+        for quitar in ({"X-Forwarded-For": None}, {"X-Forwarded-Host": None}, {"X-Forwarded-For": "no-es-una-ip"},
+                       {"X-Forwarded-Host": "otro.example"}):
+            for ruta, campos in (("/clave", {"csrf": csrf}), ("/quitar", {"csrf": csrf}),
+                                 ("/guardar", {"csrf": csrf, "direccion": "http://192.168.1.11:8123", "token": TOKEN})):
+                self.assertEqual(self.pedir("POST", ruta, campos, quitar)[0], 403, (ruta, quitar))
+            codigo, _, html = self.pedir("GET", "/", None, quitar)
+            self.assertEqual(codigo, 403)
+            self.assertNotIn(vieja, html)
+        self.assertEqual(self.memoria.clave_api.actual(), vieja)
+        self.assertEqual(self.memoria.config_ha.leer(), ("http://192.168.1.10:8123", TOKEN))

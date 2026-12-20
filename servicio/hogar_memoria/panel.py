@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import html
+import ipaddress
 import secrets
 import time
 from datetime import datetime
@@ -14,12 +15,12 @@ from .red import Peticion, Respuesta, Rechazo
 from .validacion import Invalido
 
 CSS = ("body{font:16px/1.5 system-ui,sans-serif;max-width:34rem;margin:2rem auto;padding:0 1rem;color:#1d1d1f}"
-       "h1{font-size:1.4rem}dl{display:grid;grid-template-columns:auto 1fr;gap:.3rem 1rem}dt{color:#6e6e73}"
+       "h1{font-size:1.4rem}h2{font-size:1.1rem;margin-top:2rem}dl{display:grid;grid-template-columns:auto 1fr;gap:.3rem 1rem}dt{color:#6e6e73}"
        "dd{margin:0}form{margin:1.5rem 0}label{display:block;margin:.8rem 0 .2rem}"
        "input{width:100%;box-sizing:border-box;padding:.5rem;font:inherit;border:1px solid #c7c7cc;border-radius:8px}"
        "button{margin-top:1rem;padding:.5rem 1rem;font:inherit;border:0;border-radius:8px;background:#0a7d5a;color:#fff}"
        ".quitar button{background:#8e8e93}.aviso{padding:.6rem .8rem;border-radius:8px;background:#eef6f2}"
-       ".mal{background:#fbeeee}small{color:#6e6e73}")
+       ".mal{background:#fbeeee}small{color:#6e6e73}code{font:14px ui-monospace,monospace;word-break:break-all}")
 _HASH_CSS = base64.b64encode(hashlib.sha256(CSS.encode()).digest()).decode()
 CABECERAS = {
     "Content-Type": "text/html; charset=utf-8",
@@ -29,6 +30,7 @@ CABECERAS = {
     "Cross-Origin-Resource-Policy": "same-origin", "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
 }
 MENSAJES = {"ok": ("Guardado.", False), "quitado": ("Conexión quitada.", False),
+            "clave": ("Clave cambiada. La anterior ya no vale: pega la nueva en Hogar en cada aparato.", False),
             "token": ("Falta el token: con una dirección nueva hay que volver a ponerlo.", True),
             "direccion": ("La dirección no vale. Usa la de la red de casa, por ejemplo http://host.docker.internal:8123.", True),
             "invalido": ("Revisa los datos.", True)}
@@ -90,11 +92,24 @@ class Panel:
                 return False
         return True
 
+    @staticmethod
+    def _por_el_acceso(p: Peticion) -> bool:
+        """Lo que entra por el acceso de Umbrel trae X-Forwarded-For (una IP) y X-Forwarded-Host igual a Host.
+        Se exige además de venir de la pasarela; no es un secreto, pero deja fuera lo que no pasa por él."""
+        reenviada, host = p.cabeceras.get("x-forwarded-for", ""), p.cabeceras.get("host", "")
+        try:
+            ipaddress.ip_address(reenviada.split(",")[-1].strip())
+        except ValueError:
+            return False
+        return bool(host) and p.cabeceras.get("x-forwarded-host", "").lower() == host.lower()
+
     def atender(self, p: Peticion) -> Respuesta:
+        if not self._por_el_acceso(p):
+            return _texto(403)
         if p.ruta == "/" and p.metodo == "GET":
             consulta = dict(parse_qsl(p.consulta, max_num_fields=3))
             return Respuesta(200, self._pagina(consulta.get("m")).encode(), CABECERAS)
-        if p.ruta in ("/guardar", "/quitar"):
+        if p.ruta in ("/guardar", "/quitar", "/clave"):
             if p.metodo != "POST":
                 return _texto(405)
             try:
@@ -107,6 +122,9 @@ class Panel:
             if p.ruta == "/quitar":
                 self.m.config_ha.quitar()
                 return _volver("quitado")
+            if p.ruta == "/clave":
+                self.m.clave_api.cambiar()
+                return _volver("clave")
             try:
                 self.m.config_ha.guardar(campos.get("direccion", "").strip(), campos.get("token", "").strip())
             except Invalido as e:
@@ -138,7 +156,15 @@ class Panel:
 <dt>Registros</dt><dd>{int(e["registros"] or 0)} · medidas {int(e["medidas"] or 0)}</dd>
 <dt>Inteligencia artificial</dt><dd>{e_(modelo)}</dd>
 <dt>Última copia</dt><dd>{e_(cuando(e["copia"]))}</dd>
-<dt>Puerto para Hogar</dt><dd>{int(self.m.ajustes.puerto_api)}</dd></dl>
+<dt>Puerto para Hogar</dt><dd>{int(self.m.ajustes.puerto_api)} (HTTPS)</dd>
+<dt>Certificado</dt><dd><code>{e_(_agrupada(self.m.certificado))}</code></dd></dl>
+<h2>Clave para Hogar</h2>
+<p><code>{e_(self.m.clave_api.actual())}</code></p>
+<small>Pégala en Hogar, en cada aparato. Si crees que alguien la ha visto, cámbiala: la anterior deja de valer
+en el acto.</small>
+<form class="quitar" method="post" action="/clave"><input type="hidden" name="csrf" value="{token}">
+<button>Cambiar clave</button></form>
+<h2>Home Assistant</h2>
 <form method="post" action="/guardar"><input type="hidden" name="csrf" value="{token}">
 <label for="d">Dirección de Home Assistant</label>
 <input id="d" name="direccion" placeholder="http://host.docker.internal:8123" value="{e_(guardada[0] if guardada else "")}" autocomplete="off">
@@ -148,6 +174,11 @@ class Panel:
 <button>Guardar</button></form>
 {'<form class="quitar" method="post" action="/quitar"><input type="hidden" name="csrf" value="' + token + '"><button>Quitar conexión</button></form>' if guardada else ""}
 </body></html>"""
+
+
+def _agrupada(huella: str | None) -> str:
+    """Huella del certificado en grupos de 2 (como la enseñan los navegadores), para compararla a ojo."""
+    return ":".join(huella[i:i + 2] for i in range(0, len(huella), 2)).upper() if huella else ""
 
 
 def _texto(codigo: int) -> Respuesta:
