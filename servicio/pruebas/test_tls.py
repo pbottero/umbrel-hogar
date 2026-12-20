@@ -50,7 +50,7 @@ class Certificado(unittest.TestCase):
         texto = subprocess.run(["openssl", "x509", "-in", c, "-noout", "-text"], capture_output=True, text=True).stdout
         self.assertIn("ecdsa-with-SHA256", texto)
         self.assertRegex(texto, r"prime256v1|P-256")
-        # La firma del propio certificado la comprueba OpenSSL, no nuestro código.
+        # La firma del propio certificado la comprueba OpenSSL por fuera.
         r = subprocess.run(["openssl", "verify", "-check_ss_sig", "-CAfile", c, c], capture_output=True, text=True)
         self.assertIn(": OK", r.stdout, r.stderr)
 

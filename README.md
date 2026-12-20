@@ -33,7 +33,7 @@ la frase preparada.
 
 ## Desarrollo
 
-Solo biblioteca estándar de Python 3.13, sin dependencias.
+Solo biblioteca estándar de Python 3.13, sin dependencias. El certificado de la API lo crea el programa `openssl` de la imagen base.
 
 ```
 cd servicio
