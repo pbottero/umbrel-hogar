@@ -1,0 +1,92 @@
+services:
+  app_proxy:
+    environment:
+      APP_HOST: hogar-memoria_memoria_1
+      APP_PORT: 8470
+
+  memoria:
+    # Al publicar una versión se fija también su huella: ghcr.io/pbottero/hogar-memoria:1.0.0@sha256:…
+    image: ghcr.io/pbottero/hogar-memoria:1.0.0
+    user: "1000:1000"
+    restart: on-failure
+    init: true
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    mem_limit: 300m
+    pids_limit: 64
+    cpus: 1.0
+    environment:
+      APP_PASSWORD: ${APP_PASSWORD}
+      MODELO: desactivado
+    ports:
+      - "8471:8471"
+    volumes:
+      - ${APP_DATA_DIR}/data:/data
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    networks:
+      - default
+      - modelo
+    healthcheck:
+      test: ["CMD", "python", "-m", "hogar_memoria.salud"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  modelo:
+    # llama.cpp (MIT), solo CPU. Sin puertos y sin salida a internet: solo lo ve el servicio.
+    # Con MODELO desactivado se queda esperando, sin cargar nada.
+    # Etiqueta «server» del 2026-12-20 (build 13537), fijada por su huella.
+    image: ghcr.io/ggml-org/llama.cpp@sha256:ab99642c0973d2fd4ba23b8ebfd3431b68f3008fcb2ba0273ef26958828b7131
+    user: "1000:1000"
+    restart: on-failure
+    init: true
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    mem_limit: 3500m
+    memswap_limit: 3500m
+    pids_limit: 64
+    cpus: 2.0
+    cpu_shares: 256
+    environment:
+      HOME: /tmp
+      MODELO: desactivado
+    volumes:
+      - ${APP_DATA_DIR}/data/modelo:/modelos:ro
+    networks:
+      - modelo
+    # Espera a que el servicio haya descargado y comprobado el modelo y a que haya memoria libre.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while :; do
+          f="$$(cat /modelos/activo 2>/dev/null)"
+          if [ "$$MODELO" = activado ]; then
+            case "$$f" in modelo-[0-9a-f]*.gguf) [ -s "/modelos/$$f" ] && [ -s /modelos/clave ] && break ;; esac
+          fi
+          sleep 30
+        done
+        exec /app/llama-server -m "/modelos/$$f" --api-key-file /modelos/clave --host 0.0.0.0 --port 8080 \
+          -c 4096 -np 1 -t 2 --reasoning off --reasoning-budget 0 --sleep-idle-seconds 300 \
+          --no-webui --no-slots --offline --cache-ram 0
+    healthcheck:
+      test: ["CMD-SHELL", "[ \"$$MODELO\" != activado ] || [ ! -s /modelos/activo ] || curl -fsS http://127.0.0.1:8080/health >/dev/null"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+
+networks:
+  modelo:
+    internal: true

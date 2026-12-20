@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+*.sqlite
+*.sqlite-*
+*.gguf
+.descarga
+*.log
+.env
+.env.*
+.DS_Store
+hogar-memoria/data/*
+!hogar-memoria/data/.gitkeep
+!hogar-memoria/data/modelo/
+hogar-memoria/data/modelo/*
+!hogar-memoria/data/modelo/.gitkeep

@@ -1,0 +1,54 @@
+manifestVersion: 1.1
+id: hogar-memoria
+name: Memoria de Hogar
+tagline: Recuerda lo que pasa en casa y propone ideas a la app Hogar
+icon: data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYgMjU2Ij48cmVjdCB3aWR0aD0iMjU2IiBoZWlnaHQ9IjI1NiIgcng9IjU2IiBmaWxsPSIjMGE3ZDVhIi8+PHBhdGggZD0iTTEyOCA0OCA0MCAxMjJoMjZ2ODJoMTI0di04MmgyNnoiIGZpbGw9IiNmZmYiLz48cGF0aCBkPSJNMTEwIDIwNHYtNDBoMzZ2NDAiIGZpbGw9IiMwYTdkNWEiLz48Y2lyY2xlIGN4PSIxMjgiIGN5PSIxNDAiIHI9IjEwIiBmaWxsPSIjZjBiNDI5Ii8+PHBhdGggZD0iTTExMSAxMjNhMjQgMjQgMCAwIDEgMzQgME0xMDEgMTEzYTM4IDM4IDAgMCAxIDU0IDAiIHN0cm9rZT0iIzBhN2Q1YSIgc3Ryb2tlLXdpZHRoPSI4IiBmaWxsPSJub25lIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48L3N2Zz4K
+category: automation
+version: "1.0.0"
+port: 8470
+description: >-
+  Servicio para la app Hogar. Guarda, solo en este equipo, lo que pasa en casa (lo que cuentan Home Assistant
+  y la app) y busca costumbres claras: lo que se hace siempre a la misma hora, al salir o al llegar, o una cosa
+  detrás de otra. Con eso propone sugerencias prudentes, avisa de lo que se sale de lo normal y prepara las
+  estadísticas de uso que enseña Hogar en Ajustes.
+
+
+  Nunca acciona nada: solo propone, y la app pregunta antes. Nunca propone abrir, desbloquear ni quitar la alarma.
+
+
+  Qué se propone y en qué orden lo decide siempre el código, con estadística. De forma opcional (desactivado por
+  defecto) puede usar un modelo de inteligencia artificial local (llama.cpp, sin salida a internet) que solo
+  reescribe los textos; todo lo que escribe se comprueba y, si algo no cuadra, se usa la frase preparada.
+
+
+  En esta página se conecta con Home Assistant. La app Hogar habla con el servicio por el puerto 8471, con la
+  contraseña que enseña Umbrel para esta app.
+releaseNotes: ""
+developer: pbottero
+website: https://github.com/pbottero/tienda-hogar
+repo: https://github.com/pbottero/tienda-hogar
+support: https://github.com/pbottero/tienda-hogar/issues
+submitter: pbottero
+submission: https://github.com/pbottero/tienda-hogar
+gallery: []
+dependencies: []
+permissions: []
+path: ""
+defaultUsername: ""
+deterministicPassword: true
+backupIgnore:
+  - data/modelo/*.gguf
+  - data/modelo/.descarga
+environment:
+  - name: MODELO
+    services:
+      - memoria
+      - modelo
+    default: "desactivado"
+    options:
+      - "activado"
+      - "desactivado"
+    note: >-
+      Inteligencia artificial local (Gemma 4 E2B, 2,8 GB de disco y unos 3,5 GB de memoria) que solo reescribe
+      el texto de las sugerencias ya elegidas y agrupa las frases de voz no entendidas. Desactivada (lo normal),
+      se usan frases preparadas y no se descarga nada.
