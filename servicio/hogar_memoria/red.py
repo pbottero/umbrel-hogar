@@ -3,7 +3,9 @@
 import io
 import ipaddress
 import json
+import select
 import socket
+import ssl
 import threading
 import time
 from email.utils import formatdate
@@ -17,6 +19,8 @@ MAX_CABECERAS = 40
 # Línea de petición y cabeceras: unos segundos en total. El cuerpo, a una velocidad mínima.
 PLAZO_CABECERAS_S = 5
 VELOCIDAD_MINIMA = 32 * 1024  # bytes por segundo
+# Saludo TLS: en el hilo de cada conexión y con plazo total, para que uno lento no frene a los demás.
+PLAZO_SALUDO_S = 5
 TEXTOS = {400: "petición no válida", 401: "no autorizado", 403: "prohibido", 404: "no existe",
           405: "método no permitido", 411: "falta la longitud", 413: "demasiado grande", 414: "ruta demasiado larga",
           429: "demasiados intentos", 431: "cabeceras demasiado grandes", 500: "error interno", 503: "ocupado"}
@@ -95,9 +99,10 @@ class Servidor(ThreadingHTTPServer):
     request_queue_size = 64
 
     def __init__(self, direccion, atender: Callable[[Peticion], Respuesta], max_conexiones: int = 96,
-                 max_por_ip: int = 8, permitida: Callable[[str], bool] | None = None):
+                 max_por_ip: int = 8, permitida: Callable[[str], bool] | None = None,
+                 tls: ssl.SSLContext | None = None):
         # El tope total es mucho mayor que el de un equipo: hacen falta muchos para llenarlo.
-        self.atender, self.permitida = atender, permitida
+        self.atender, self.permitida, self.tls = atender, permitida, tls
         self._total = threading.BoundedSemaphore(max_conexiones)
         self._por_ip: dict[str, int] = {}
         self._max_ip, self._max_total = max_por_ip, max_conexiones
@@ -124,6 +129,18 @@ class Servidor(ThreadingHTTPServer):
             self._soltar(ip)
             raise
 
+    def finish_request(self, request, client_address):
+        if self.tls is None:
+            return super().finish_request(request, client_address)
+        try:
+            segura = _saludo(self.tls, request)
+        except (OSError, ValueError):
+            return  # saludo malo o lento: se corta sin más
+        try:
+            self.RequestHandlerClass(segura, client_address, self)
+        finally:
+            segura.close()
+
     def process_request_thread(self, request, client_address):
         try:
             super().process_request_thread(request, client_address)
@@ -141,6 +158,31 @@ class Servidor(ThreadingHTTPServer):
 
     def handle_error(self, request, client_address):
         pass  # nada de trazas con datos de la petición
+
+
+def _saludo(ctx: ssl.SSLContext, sock: socket.socket) -> ssl.SSLSocket:
+    """Saludo TLS sin bloquear y con plazo total (no por cada lectura)."""
+    s = ctx.wrap_socket(sock, server_side=True, do_handshake_on_connect=False)
+    try:
+        s.setblocking(False)
+        limite = time.monotonic() + PLAZO_SALUDO_S
+        sondeo = select.poll()
+        while True:
+            try:
+                s.do_handshake()
+                break
+            except ssl.SSLWantReadError:
+                sondeo.register(s, select.POLLIN)
+            except ssl.SSLWantWriteError:
+                sondeo.register(s, select.POLLOUT)
+            resta = limite - time.monotonic()
+            if resta <= 0 or not sondeo.poll(resta * 1000):
+                raise TimeoutError
+        s.setblocking(True)
+        return s
+    except BaseException:
+        s.close()
+        raise
 
 
 class _Manejador(BaseHTTPRequestHandler):
@@ -221,7 +263,7 @@ class _Manejador(BaseHTTPRequestHandler):
                          f"Date: {formatdate(usegmt=True)}", f"Content-Length: {len(r.cuerpo)}", "Connection: close",
                          "Cache-Control: no-store", "X-Content-Type-Options: nosniff"]
             cabeceras += [f"{k}: {v}" for k, v in r.cabeceras.items()]
-            self.wfile.write(("\r\n".join(cabeceras) + "\r\n\r\n").encode("latin-1") + r.cuerpo)
+            self.connection.sendall(("\r\n".join(cabeceras) + "\r\n\r\n").encode("latin-1") + r.cuerpo)
         except OSError:
             pass
 

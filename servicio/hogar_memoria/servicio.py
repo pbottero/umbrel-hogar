@@ -5,7 +5,7 @@ import threading
 import time
 from collections import Counter
 
-from . import almacen, base as base_, config, firma, gestor as gestor_, modelo as modelo_, resumen, tiempo
+from . import almacen, base as base_, config, firma, gestor as gestor_, modelo as modelo_, resumen, tiempo, tls
 from .ha import Configuracion, Conector
 from .validacion import Invalido, registro as validar_registro, medida as validar_medida
 
@@ -16,6 +16,8 @@ class Memoria:
     def __init__(self, ajustes: config.Ajustes, con_modelo: bool = True):
         self.ajustes = ajustes
         self.base = base_.Base(ajustes.datos / "memoria.sqlite")
+        # Certificado propio de la API (HTTPS); la app fija su huella, que va en /v1/estado.
+        self.tls, self.certificado = tls.preparar(ajustes.datos / "tls")
         self.config_ha = Configuracion(ajustes.datos)
         self.conector = Conector(self, self.config_ha)
         self.modelo = modelo_.Modelo(ajustes) if (con_modelo and ajustes.modelo) else None
@@ -115,7 +117,7 @@ class Memoria:
         return {"version": config.VERSION, **datos,
                 "ha": {"estado": self.conector.estado, "ultimo": self.conector.ultimo or self.base.ajuste("ha_ultimo")},
                 "modelo": {"estado": modelo_estado, "nombre": config.MODELO_NOMBRE},
-                "copia": self.base.ajuste("copia")}
+                "copia": self.base.ajuste("copia"), "certificado": self.certificado}
 
     def borrar(self, tipo: str, valor) -> dict:
         with self.base.escribir() as c:

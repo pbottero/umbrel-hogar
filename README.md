@@ -28,7 +28,7 @@ la frase preparada.
 | Puerto | Para qué |
 |---|---|
 | 8470 | Página de la app, detrás del acceso de Umbrel |
-| 8471 | API para la app Hogar (cada petición y cada respuesta, firmadas) |
+| 8471 | API para la app Hogar, por HTTPS con certificado propio que la app fija; cada petición y cada respuesta, firmadas |
 
 ## Desarrollo
 
