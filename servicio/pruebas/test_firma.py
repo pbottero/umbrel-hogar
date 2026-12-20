@@ -111,7 +111,7 @@ class FirmaEnLaApi(ConServicio):
         # Frenada: lo que no venga bien firmado recibe 429, sin firma.
         self.assertEqual(malo.pedir("GET", "/v1/estado")[:2], (429, {"error": "demasiados intentos"}))
         # M3: quien está en la misma IP no puede dejar fuera a la app: lo pequeño y bien firmado pasa.
-        codigo, datos, valida = self.cliente.pedir("GET", "/v1/estado")
+        codigo, _, valida = self.cliente.pedir("GET", "/v1/estado")
         self.assertEqual((codigo, valida), (200, True))
         self.assertEqual(self.cliente.pedir("POST", "/v1/registros", {"registros": [registro_casa("luz", "on", 1)]})[0], 200)
         # Lo grande no se lee mientras dure el freno, aunque venga firmado.
