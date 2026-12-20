@@ -122,14 +122,19 @@ class Memoria:
                 "copia": self.base.ajuste("copia"), "certificado": self.certificado}
 
     def borrar(self, tipo: str, valor) -> dict:
-        with self.base.escribir() as c:
-            n = almacen.borrar(c, tipo, valor, self.zona())
-        self._cache_resumen.clear()
-        self._cache_estado = (0.0, {})
-        # Las copias guardaban lo borrado: se quitan y se hace una nueva.
-        self.base.vaciar_wal()
-        self.base.borrar_copias(self.ajustes.carpeta_copias)
-        threading.Thread(target=self._copiar, daemon=True, name="copia").start()
+        # Con el cerrojo de las copias: si la de la noche estaba a medias, termina antes y se quita aquí.
+        with self.base.cerrojo_copia:
+            with self.base.escribir() as c:
+                n = almacen.borrar(c, tipo, valor, self.zona())
+            self._cache_resumen.clear()
+            self._cache_estado = (0.0, {})
+            # Las copias guardaban lo borrado: se quitan todas.
+            self.base.vaciar_wal()
+            self.base.borrar_copias(self.ajustes.carpeta_copias)
+            if tipo == "todo":
+                self.base.poner_ajuste("copia", None)
+        if tipo != "todo":  # con «todo» no queda nada que copiar
+            threading.Thread(target=self._copiar, daemon=True, name="copia").start()
         return {"borrados": n}
 
     # ---------------------------------------------------------------- lo que llega de Home Assistant

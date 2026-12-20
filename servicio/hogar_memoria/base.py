@@ -58,6 +58,9 @@ class Base:
         self.ruta = ruta
         self._cerrojo = threading.RLock()
         self._cerrojo_lectura = threading.Lock()
+        # Una copia entera (VACUUM, comprobación y renombrado) o un borrado, nunca a la vez: así una copia
+        # empezada antes de borrar no puede guardarse después con lo borrado.
+        self.cerrojo_copia = threading.Lock()
         self._c = self._abrir()
         self._migrar()
         self._l = self._abrir(solo_lectura=True)
@@ -133,6 +136,10 @@ class Base:
 
     def copiar(self, carpeta: Path, quedan: int = 3) -> int:
         """Copia coherente (VACUUM INTO), comprobada, con permisos 600. Deja las `quedan` últimas."""
+        with self.cerrojo_copia:
+            return self._copiar(carpeta, quedan)
+
+    def _copiar(self, carpeta: Path, quedan: int) -> int:
         carpeta.mkdir(mode=0o700, exist_ok=True)
         hora = tiempo.ahora_ms()
         destino = carpeta / f"memoria-{hora}.sqlite"

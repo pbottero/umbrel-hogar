@@ -1,6 +1,7 @@
 """Guardar lo que llega (de la app y de Home Assistant) sin duplicar, unir órdenes con su resultado y borrar."""
 
 import json
+import re
 import uuid
 from datetime import timedelta
 
@@ -212,6 +213,11 @@ def guardar_catalogo(c, cat: dict, hora: int) -> None:
     c.execute("""INSERT INTO catalogos(aparato, hora, cuerpo) VALUES(?,?,?) ON CONFLICT(aparato) DO UPDATE SET
                  hora=excluded.hora, cuerpo=excluded.cuerpo""",
               (ap["id"], hora, json.dumps(cat, ensure_ascii=False)))
+    marcar_catalogo(c, hora)
+
+
+def marcar_catalogo(c, hora: int) -> None:
+    """Pone al día qué sujetos y rutinas están en algún catálogo guardado."""
     presentes = set()
     for cuerpo, in c.execute("SELECT cuerpo FROM catalogos").fetchall():
         otro = json.loads(cuerpo)
@@ -249,13 +255,90 @@ def catalogo_unido(c) -> dict:
 
 # ---------------------------------------------------------------- borrado
 
+def _cadenas(x):
+    if isinstance(x, str):
+        yield x
+    elif isinstance(x, dict):
+        for v in x.values():
+            yield from _cadenas(v)
+    elif isinstance(x, list):
+        for v in x:
+            yield from _cadenas(v)
+
+
+def _olvidar(c, claves: set, nombres: set) -> None:
+    """Quita las sugerencias (vivas o no) y los silencios que nombran algo borrado, por su clave o su nombre."""
+    claves = {k for k in claves if k}
+    patrones = [re.compile(r"(?<!\w)" + re.escape(n) + r"(?!\w)") for n in nombres if n and len(n) >= 2]
+    if not claves and not patrones:
+        return
+    for sid, cuerpo, partes in c.execute("SELECT id, cuerpo, partes FROM sugerencias").fetchall():
+        datos = json.loads(cuerpo)
+        trozos = set(_cadenas(datos)) | {x for parte in json.loads(partes) for x in parte.split("|")}
+        texto = " ".join(str(datos.get(k) or "") for k in ("titulo", "detalle", "si"))
+        if trozos & claves or any(p.search(texto) for p in patrones):
+            c.execute("DELETE FROM sugerencias WHERE id=?", (sid,))
+    for parte, in c.execute("SELECT parte FROM silencios").fetchall():
+        if set(parte.split("|")) & claves:
+            c.execute("DELETE FROM silencios WHERE parte=?", (parte,))
+
+
+def _quitar_sujetos(c, ids: set) -> tuple[set, set]:
+    """Borra sujetos con todo lo suyo. Devuelve sus claves y nombres (para olvidar sugerencias)."""
+    claves, nombres = set(), set()
+    for sid in ids:
+        fila = c.execute("SELECT clave, nombre, entidad FROM sujetos WHERE id=?", (sid,)).fetchone()
+        if not fila:
+            continue
+        claves |= {fila[0], fila[2]}
+        nombres.add(fila[1])
+        for tabla in ("registros", "medidas"):
+            c.execute(f"DELETE FROM {tabla} WHERE sujeto=?", (sid,))  # nombres fijos
+        c.execute("DELETE FROM estados WHERE sujeto=?", (sid,))
+        c.execute("DELETE FROM sujetos WHERE id=?", (sid,))
+    return claves - {None}, nombres - {None}
+
+
+def _sin_uso(c, ids: set) -> set:
+    """De estos sujetos, los que ya no tienen registros ni están en ningún catálogo guardado."""
+    en_catalogos = set()
+    for cuerpo, in c.execute("SELECT cuerpo FROM catalogos"):
+        cat = json.loads(cuerpo)
+        en_catalogos |= {x["clave"] for campo in ("cosas", "personas") for x in cat.get(campo, [])}
+    salida = set()
+    for sid in ids:
+        fila = c.execute("SELECT clave FROM sujetos WHERE id=?", (sid,)).fetchone()
+        if fila and fila[0] not in en_catalogos and \
+                c.execute("SELECT 1 FROM registros WHERE sujeto=? LIMIT 1", (sid,)).fetchone() is None:
+            salida.add(sid)
+    return salida
+
+
+def _quitar_aparatos(c, ids: set) -> set:
+    """Borra aparatos y sus catálogos. Devuelve los sujetos que solo conocían ellos."""
+    conocidos = set()
+    for aid in ids:
+        fila = c.execute("SELECT cuerpo FROM catalogos WHERE aparato=?", (aid,)).fetchone()
+        if fila:
+            cat = json.loads(fila[0])
+            for x in (*cat.get("cosas", []), *cat.get("personas", [])):
+                s = c.execute("SELECT id FROM sujetos WHERE clave=?", (x["clave"],)).fetchone()
+                if s:
+                    conocidos.add(s[0])
+        c.execute("DELETE FROM catalogos WHERE aparato=?", (aid,))
+        c.execute("DELETE FROM aparatos WHERE id=?", (aid,))
+    return conocidos
+
+
 def borrar(c, tipo: str, valor, zona_casa) -> int:
+    """Borra lo pedido y todo rastro suyo: sujetos, medidas, catálogos, aparatos y sugerencias que lo nombran."""
     if tipo == "todo":
         n = c.execute("SELECT (SELECT COUNT(*) FROM registros) + (SELECT COUNT(*) FROM medidas)").fetchone()[0]
         for tabla in ("registros", "medidas", "estados", "catalogos", "rutinas", "modelos", "sugerencias",
                       "silencios", "textos", "aparatos", "sujetos"):
             c.execute(f"DELETE FROM {tabla}")  # nombres fijos, no vienen de fuera
         return n
+    claves, nombres = set(), set()
     if tipo == "dia":
         d = tiempo.dia_de_numero(valor)
         desde = tiempo.inicio_dia_ms(d, zona_casa)
@@ -263,18 +346,46 @@ def borrar(c, tipo: str, valor, zona_casa) -> int:
         n = c.execute("DELETE FROM registros WHERE dia=?", (valor,)).rowcount
         n += c.execute("DELETE FROM medidas WHERE hora >= ? AND hora < ?", (desde, siguiente)).rowcount
     elif tipo == "aparato":
+        tocados = {s for s, in c.execute("SELECT DISTINCT sujeto FROM registros WHERE aparato=? AND sujeto IS NOT NULL",
+                                          (valor,))}
         n = c.execute("DELETE FROM registros WHERE aparato=?", (valor,)).rowcount
-        c.execute("DELETE FROM catalogos WHERE aparato=?", (valor,))
-        c.execute("DELETE FROM aparatos WHERE id=?", (valor,))
+        tocados |= _quitar_aparatos(c, {valor})
+        huerfanos = _sin_uso(c, tocados)
+        n += c.execute(f"SELECT COUNT(*) FROM registros WHERE sujeto IN ({','.join('?' * len(huerfanos))})",
+                       tuple(huerfanos)).fetchone()[0] if huerfanos else 0
+        claves, nombres = _quitar_sujetos(c, huerfanos)
     else:
+        aparatos = {a for a, in c.execute("SELECT DISTINCT aparato FROM registros WHERE persona=? AND aparato IS NOT NULL",
+                                          (valor,))}
+        tocados = {s for s, in c.execute("SELECT DISTINCT sujeto FROM registros WHERE persona=? AND sujeto IS NOT NULL",
+                                          (valor,))}
         n = c.execute("DELETE FROM registros WHERE persona=?", (valor,)).rowcount
-        fila = c.execute("SELECT id FROM sujetos WHERE clave=?", (valor,)).fetchone()
-        if fila:
-            n += c.execute("DELETE FROM registros WHERE sujeto=?", (fila[0],)).rowcount
-            c.execute("DELETE FROM estados WHERE sujeto=?", (fila[0],))
+        claves.add(valor)
+        # Su nombre en los catálogos guardados, y su entrada en ellos.
+        for aid, cuerpo in c.execute("SELECT aparato, cuerpo FROM catalogos").fetchall():
+            cat = json.loads(cuerpo)
+            suyas = [x for x in cat.get("personas", []) if x["clave"] == valor]
+            if suyas:
+                nombres |= {x["nombre"] for x in suyas}
+                cat["personas"] = [x for x in cat["personas"] if x["clave"] != valor]
+                c.execute("UPDATE catalogos SET cuerpo=? WHERE aparato=?", (json.dumps(cat, ensure_ascii=False), aid))
+        # Ella misma como sujeto (persona de Home Assistant): sus registros, medidas y estado.
+        propio = c.execute("SELECT id FROM sujetos WHERE clave=? OR entidad=?", (valor, valor)).fetchall()
+        ids = {s for s, in propio}
+        n += c.execute(f"SELECT COUNT(*) FROM registros WHERE sujeto IN ({','.join('?' * len(ids))})",
+                       tuple(ids)).fetchone()[0] if ids else 0
+        # Los aparatos que solo usaba ella, y lo que solo conocían ellos o solo tocaba ella.
+        solo_suyos = {a for a in aparatos
+                      if c.execute("SELECT 1 FROM registros WHERE aparato=? LIMIT 1", (a,)).fetchone() is None}
+        tocados |= _quitar_aparatos(c, solo_suyos)
+        ids |= _sin_uso(c, tocados - ids)
+        k, nom = _quitar_sujetos(c, ids)
+        claves |= k
+        nombres |= nom
+    marcar_catalogo(c, tiempo.ahora_ms())
+    _olvidar(c, claves, nombres)
     # Lo calculado a partir de lo borrado se rehace esta noche; lo que está a la vista se retira.
     c.execute("DELETE FROM modelos")
     c.execute("DELETE FROM textos")
     c.execute("UPDATE sugerencias SET estado='retirada' WHERE estado='viva'")
     return n
-

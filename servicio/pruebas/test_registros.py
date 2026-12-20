@@ -199,6 +199,107 @@ class Borrado(ConServicio):
         self.assertFalse(vieja.exists())
 
 
+class BorradoCompleto(ConServicio):
+    """B1: borrar una persona o un aparato no deja su rastro en ninguna tabla ni en las copias."""
+    con_api = False
+
+    def setUp(self):
+        super().setUp()
+        from datetime import date
+        from .ayuda import ms
+        dia = date(2026, 12, 10)
+        movil = {"id": "aparato-movil-de-ana", "nombre": "iPhone de Ana", "tipo": "iphone"}
+        self.memoria.registros({"registros": [
+            registro_casa("luz", "on", ms(dia, 10), persona="ana", aparato=movil),
+            registro_casa("lampara.ana", "on", ms(dia, 11), persona="ana", aparato=movil, nombre="Lámpara de Ana"),
+            registro_casa("luz", "off", ms(dia, 23), persona="luis"),
+            registro_casa("person.ana", "home", ms(dia, 9), tipo="person", nombre="Ana"),
+            registro_casa("person.luis", "home", ms(dia, 9), tipo="person", nombre="Luis")]})
+        self.memoria.registros({"medidas": [{"sujeto": "person.ana", "metrica": "battery", "hora": ms(dia, 12), "valor": 80},
+                                            {"sujeto": "lampara.ana", "metrica": "power", "hora": ms(dia, 12), "valor": 9}]})
+        catalogo(self.memoria, [("luz", "Luz del salón", "light")], personas=["person.ana", "person.luis"])
+        ahora_ = ahora()
+        with self.memoria.base.escribir() as c:
+            for sid, cuerpo, partes, estado in (
+                    ("s-ana", {"titulo": "¿Enciendo la luz cuando llega Ana?", "sujetos": ["luz"],
+                               "rutina": {"disparador": {"tipo": "llegar", "sujeto": "person.ana"}}},
+                     ["llegar|person.ana|luz"], "retirada"),
+                    ("s-lampara", {"titulo": "¿Apago la lámpara?", "sujetos": ["lampara.ana"]}, ["duracion|lampara.ana"],
+                     "viva"),
+                    ("s-luz", {"titulo": "¿Apago la luz del salón?", "sujetos": ["luz"]}, ["duracion|luz"], "retirada")):
+                c.execute("INSERT INTO sugerencias(id, clave, tipo, importancia, cuerpo, partes, creada, caduca, estado) "
+                          "VALUES(?,?,?,?,?,?,?,?,?)", (sid, sid, "rutina", 1, json.dumps(cuerpo, ensure_ascii=False),
+                                                        json.dumps(partes), ahora_, ahora_ + 1, estado))
+            c.execute("INSERT INTO silencios(parte, hasta) VALUES('llegar|person.ana|luz', 1), ('duracion|luz', 1)")
+
+    def volcado(self) -> str:
+        self.memoria.base.vaciar_wal()
+        with self.memoria.base.leer() as c:
+            return "\n".join(c.iterdump())
+
+    def test_persona_por_su_clave_de_casa(self):
+        self.memoria.borrar("persona", "person.ana")
+        texto = self.volcado()
+        self.assertFalse("person.ana" in texto)
+        self.assertFalse("Ana" in texto.replace("iPhone de Ana", "").replace("Lámpara de Ana", ""))
+        self.assertTrue("person.luis" in texto)
+        with self.memoria.base.leer() as c:
+            self.assertEqual({x for x, in c.execute("SELECT id FROM sugerencias")}, {"s-lampara", "s-luz"})
+            self.assertEqual({x for x, in c.execute("SELECT parte FROM silencios")}, {"duracion|luz"})
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM medidas WHERE metrica='battery'").fetchone()[0], 0)
+
+    def test_persona_por_su_clave_libre_y_sus_aparatos(self):
+        # El móvil que solo usaba ella se va con sus registros; lo que solo tocaba ella, también.
+        self.memoria.borrar("persona", "ana")
+        texto = self.volcado()
+        for rastro in ("aparato-movil-de-ana", "iPhone de Ana", "lampara.ana", "Lámpara de Ana"):
+            self.assertFalse(rastro in texto, rastro)
+        with self.memoria.base.leer() as c:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM medidas WHERE metrica='power'").fetchone()[0], 0)
+            self.assertNotIn("s-lampara", {x for x, in c.execute("SELECT id FROM sugerencias")})
+
+    def test_aparato_y_lo_que_solo_conocia_el(self):
+        self.memoria.borrar("aparato", "aparato-movil-de-ana")
+        texto = self.volcado()
+        for rastro in ("aparato-movil-de-ana", "iPhone de Ana", "lampara.ana", "Lámpara de Ana"):
+            self.assertFalse(rastro in texto, rastro)
+        self.assertTrue("Luz del salón" in texto)  # lo que siguen conociendo otros se queda
+
+    def test_todo_borra_tambien_las_copias(self):
+        copias = self.memoria.ajustes.carpeta_copias
+        self.memoria.base.copiar(copias)
+        self.memoria.borrar("todo", True)
+        time.sleep(0.5)
+        self.assertEqual(list(copias.glob("memoria-*.sqlite")), [])
+
+    def test_la_copia_nocturna_no_guarda_lo_recien_borrado(self):
+        # La copia de la noche está a medias (ya copiada, sin renombrar) cuando llega el borrado.
+        import sqlite3
+        import threading
+        from unittest import mock
+        conectar = sqlite3.connect
+
+        def lento(*a, **k):
+            time.sleep(0.6)
+            return conectar(*a, **k)
+        copias = self.memoria.ajustes.carpeta_copias
+        with mock.patch("hogar_memoria.base.sqlite3.connect", side_effect=lento):
+            noche = threading.Thread(target=self.memoria.base.copiar, args=(copias,))
+            noche.start()
+            time.sleep(0.2)
+            self.memoria.borrar("persona", "ana")
+            noche.join()
+            time.sleep(1.5)  # la copia nueva que hace el borrado
+        lista = list(copias.glob("memoria-*.sqlite"))
+        self.assertTrue(lista)
+        for f in lista:
+            c = conectar(f)
+            try:
+                self.assertEqual(c.execute("SELECT COUNT(*) FROM registros WHERE persona='ana'").fetchone()[0], 0, f.name)
+            finally:
+                c.close()
+
+
 class Copias(ConServicio):
     con_api = False
 
