@@ -49,6 +49,7 @@ class Panel(ConServicio):
         self.assertEqual(h["X-Frame-Options"], "DENY")
         self.assertNotIn("Server", h)
         self.assertIn("Inteligencia artificial", html)
+        self.assertRegex(html, r"Ocupan</dt><dd>[\d,.]+ (KB|MB|GB) · quedan libres [\d,.]+ (KB|MB|GB)")
 
     def test_guardar_y_no_enseñar_el_token(self):
         csrf = self.csrf()

@@ -1,6 +1,7 @@
 """El núcleo: guarda lo que llega, sabe la zona horaria de la casa y programa el trabajo de cada noche."""
 
 import json
+import os
 import threading
 import time
 from collections import Counter
@@ -113,13 +114,22 @@ class Memoria:
             with self.base.leer() as c:
                 n_reg, desde = c.execute("SELECT COUNT(*), MIN(hora) FROM registros").fetchone()
                 n_med = c.execute("SELECT COUNT(*) FROM medidas").fetchone()[0]
-            datos = {"registros": n_reg, "medidas": n_med, "desde": desde, "tamano": self.base.tamano()}
+            # Nada se borra con el tiempo (decisión de diseño): se dice cuánto ocupa y cuánto espacio queda.
+            datos = {"registros": n_reg, "medidas": n_med, "desde": desde, "tamano": self.base.tamano(),
+                     "libre": self.espacio_libre()}
             self._cache_estado = (time.monotonic(), datos)
         modelo_estado = self.modelo.estado if self.modelo else "apagado"
         return {"version": config.VERSION, **datos,
                 "ha": {"estado": self.conector.estado, "ultimo": self.conector.ultimo or self.base.ajuste("ha_ultimo")},
                 "modelo": {"estado": modelo_estado, "nombre": config.MODELO_NOMBRE},
                 "copia": self.base.ajuste("copia"), "certificado": self.certificado}
+
+    def espacio_libre(self) -> int:
+        try:
+            s = os.statvfs(self.ajustes.datos)
+            return s.f_bavail * s.f_frsize
+        except OSError:
+            return 0
 
     def borrar(self, tipo: str, valor) -> dict:
         # Con el cerrojo de las copias: si la de la noche estaba a medias, termina antes y se quita aquí.

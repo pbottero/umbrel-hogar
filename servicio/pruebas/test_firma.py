@@ -40,6 +40,9 @@ class FirmaEnLaApi(ConServicio):
         self.assertEqual(codigo, 200)
         self.assertTrue(valida)
         self.assertEqual(datos["version"], "1.0.0")
+        # B3: no se borra nada con el tiempo, así que se enseña cuánto ocupa y cuánto espacio queda.
+        self.assertGreater(datos["tamano"], 0)
+        self.assertGreater(datos["libre"], 0)
 
     def test_firma_mala(self):
         malo = type(self.cliente)(self.cliente.puerto, clave="f" * 64)

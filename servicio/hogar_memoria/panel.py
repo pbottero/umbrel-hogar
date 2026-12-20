@@ -154,6 +154,7 @@ class Panel:
 <dt>Home Assistant</dt><dd>{e_(ESTADOS_HA.get(e["ha"]["estado"], ""))}</dd>
 <dt>Último cambio</dt><dd>{e_(cuando(e["ha"]["ultimo"]))}</dd>
 <dt>Registros</dt><dd>{int(e["registros"] or 0)} · medidas {int(e["medidas"] or 0)}</dd>
+<dt>Ocupan</dt><dd>{_tamano(e["tamano"])} · quedan libres {_tamano(e["libre"])}</dd>
 <dt>Inteligencia artificial</dt><dd>{e_(modelo)}</dd>
 <dt>Última copia</dt><dd>{e_(cuando(e["copia"]))}</dd>
 <dt>Puerto para Hogar</dt><dd>{int(self.m.ajustes.puerto_api)} (HTTPS)</dd>
@@ -174,6 +175,14 @@ en el acto.</small>
 <button>Guardar</button></form>
 {'<form class="quitar" method="post" action="/quitar"><input type="hidden" name="csrf" value="' + token + '"><button>Quitar conexión</button></form>' if guardada else ""}
 </body></html>"""
+
+
+def _tamano(n) -> str:
+    n = int(n or 0)
+    for unidad, base in (("GB", 1024**3), ("MB", 1024**2)):
+        if n >= base:
+            return f"{n / base:.1f} {unidad}".replace(".", ",")
+    return f"{max(1, round(n / 1024))} KB"
 
 
 def _agrupada(huella: str | None) -> str:
