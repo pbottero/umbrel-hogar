@@ -1,0 +1,172 @@
+import socket
+import time
+import unittest
+
+from hogar_memoria import firma
+
+from .ayuda import CLAVE, registro_casa
+from .base_prueba import ConServicio
+
+
+class Firmas(unittest.TestCase):
+    def test_formato_de_cabeceras(self):
+        ahora = time.time()
+        bien = ("%d" % ahora, "a" * 32, "b" * 64)
+        self.assertTrue(firma.cabeceras_validas(*bien, ahora=ahora))
+        self.assertFalse(firma.cabeceras_validas("%d" % (ahora - 301), "a" * 32, "b" * 64, ahora=ahora))
+        self.assertFalse(firma.cabeceras_validas(bien[0], "A" * 32, bien[2], ahora=ahora))
+        self.assertFalse(firma.cabeceras_validas(bien[0], "a" * 31, bien[2], ahora=ahora))
+        self.assertFalse(firma.cabeceras_validas("12a", bien[1], bien[2], ahora=ahora))
+        self.assertFalse(firma.cabeceras_validas(None, bien[1], bien[2], ahora=ahora))
+
+    def test_derivada_distinta(self):
+        self.assertNotEqual(firma.derivar(CLAVE, "modelo"), CLAVE)
+        self.assertEqual(firma.derivar(CLAVE, "modelo"), firma.derivar(CLAVE, "modelo"))
+
+    def test_freno_con_memoria_acotada(self):
+        f = firma.Freno(fallos=3, ventana_s=60, maximo_ips=10)
+        for _ in range(3):
+            f.fallo("10.0.0.1")
+        self.assertTrue(f.frenada("10.0.0.1"))
+        for i in range(50):
+            f.fallo(f"10.0.1.{i}")
+        self.assertLessEqual(len(f._ips), 10)
+        self.assertFalse(f.frenada("10.0.0.1"))  # olvidada al llenarse
+
+
+class FirmaEnLaApi(ConServicio):
+    def test_firma_buena_y_respuesta_firmada(self):
+        codigo, datos, valida = self.cliente.pedir("GET", "/v1/estado")
+        self.assertEqual(codigo, 200)
+        self.assertTrue(valida)
+        self.assertEqual(datos["version"], "1.0.0")
+
+    def test_firma_mala(self):
+        malo = type(self.cliente)(self.cliente.puerto, clave="f" * 64)
+        codigo, datos, valida = malo.pedir("GET", "/v1/estado")
+        self.assertEqual((codigo, datos), (401, {"error": "no autorizado"}))
+        self.assertFalse(valida)  # los 401 no van firmados
+
+    def test_hora_desfasada(self):
+        self.assertEqual(self.cliente.pedir("GET", "/v1/estado", fecha=int(time.time()) - 301)[0], 401)
+        self.assertEqual(self.cliente.pedir("GET", "/v1/estado", fecha=int(time.time()) + 290)[0], 200)
+
+    def test_nonce_repetido(self):
+        nonce = "c" * 32
+        self.assertEqual(self.cliente.pedir("GET", "/v1/estado", nonce=nonce)[0], 200)
+        self.assertEqual(self.cliente.pedir("GET", "/v1/estado", nonce=nonce)[0], 401)
+
+    def test_nonce_sobrevive_a_un_reinicio(self):
+        nonce = "d" * 32
+        self.assertTrue(self.memoria.nonce_nuevo(nonce))
+        from hogar_memoria.servicio import Memoria
+        otra = Memoria(self.memoria.ajustes)
+        self.assertFalse(otra.nonce_nuevo(nonce))
+        otra.base.cerrar()
+
+    def test_cuerpo_o_consulta_cambiados(self):
+        import http.client
+        import json
+        import secrets
+        cuerpo = json.dumps({"registros": []}).encode()
+        fecha, nonce = str(int(time.time())), secrets.token_hex(16)
+        f = firma.firmar_peticion(CLAVE, "POST", "/v1/registros", fecha, nonce, cuerpo)
+        con = http.client.HTTPConnection("127.0.0.1", self.cliente.puerto)
+        con.request("POST", "/v1/registros", body=cuerpo + b" ", headers={
+            "X-Hogar-Fecha": fecha, "X-Hogar-Nonce": nonce, "X-Hogar-Firma": f})
+        self.assertEqual(con.getresponse().status, 401)
+        f2 = firma.firmar_peticion(CLAVE, "GET", "/v1/resumen?dias=7", fecha, nonce, b"")
+        con = http.client.HTTPConnection("127.0.0.1", self.cliente.puerto)
+        con.request("GET", "/v1/resumen?dias=30", headers={"X-Hogar-Fecha": fecha, "X-Hogar-Nonce": nonce,
+                                                           "X-Hogar-Firma": f2})
+        self.assertEqual(con.getresponse().status, 401)
+
+    def test_freno_tras_varios_fallos(self):
+        malo = type(self.cliente)(self.cliente.puerto, clave="e" * 64)
+        for _ in range(10):
+            self.assertEqual(malo.pedir("GET", "/v1/estado")[0], 401)
+        # Frenada: ni siquiera una petición buena pasa hasta que acabe la ventana.
+        self.assertEqual(self.cliente.pedir("GET", "/v1/estado")[0], 429)
+
+    def test_sin_cabecera_de_version(self):
+        import http.client
+        con = http.client.HTTPConnection("127.0.0.1", self.cliente.puerto)
+        con.request("GET", "/v1/estado")
+        r = con.getresponse()
+        self.assertIsNone(r.getheader("Server"))
+        self.assertEqual(r.status, 401)
+
+    def test_peticiones_raras(self):
+        for bruto in (b"GET http://otro/v1/estado HTTP/1.1\r\n\r\n", b"GET //v1/estado HTTP/1.1\r\n\r\n",
+                      b"GET /v1/estado\r\n\r\n", b"POST /v1/registros HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n",
+                      b"GET /" + b"a" * 5000 + b" HTTP/1.1\r\n\r\n",
+                      b"GET / HTTP/1.1\r\n" + b"X: y\r\n" * 60 + b"\r\n"):
+            s = socket.create_connection(("127.0.0.1", self.cliente.puerto))
+            s.sendall(bruto)
+            respuesta = s.recv(200)
+            s.close()
+            self.assertRegex(respuesta, rb"^HTTP/1.1 4\d\d ")
+
+    def test_conexion_lenta_se_corta(self):
+        from hogar_memoria import red
+        anterior = red.PLAZO_S
+        red.PLAZO_S = 2
+        try:
+            s = socket.create_connection(("127.0.0.1", self.cliente.puerto))
+            inicio = time.monotonic()
+            s.settimeout(10)
+            try:
+                for _ in range(20):
+                    s.sendall(b"G")
+                    time.sleep(0.3)
+            except OSError:
+                pass
+            try:
+                s.recv(100)
+            except OSError:
+                pass
+            self.assertLess(time.monotonic() - inicio, 8)
+            s.close()
+        finally:
+            red.PLAZO_S = anterior
+
+    def test_limite_de_conexiones_por_ip(self):
+        abiertas = [socket.create_connection(("127.0.0.1", self.cliente.puerto)) for _ in range(10)]
+        time.sleep(0.3)
+        extra = socket.create_connection(("127.0.0.1", self.cliente.puerto))
+        extra.settimeout(3)
+        try:
+            recibido = extra.recv(10)
+        except ConnectionResetError:
+            recibido = b""
+        self.assertEqual(recibido, b"")  # cerrada sin atender
+        for s in abiertas + [extra]:
+            s.close()
+
+    def test_cuerpo_demasiado_grande(self):
+        # Se rechaza por la longitud anunciada, sin leer el cuerpo (y con la firma bien hecha).
+        import secrets
+        for ruta, largo in (("/v1/registros", 2 * 1024 * 1024 + 1), ("/v1/borrar", 20000)):
+            fecha, nonce = str(int(time.time())), secrets.token_hex(16)
+            f = firma.firmar_peticion(CLAVE, "POST", ruta, fecha, nonce, b"")
+            s = socket.create_connection(("127.0.0.1", self.cliente.puerto))
+            s.sendall(f"POST {ruta} HTTP/1.1\r\nContent-Length: {largo}\r\nX-Hogar-Fecha: {fecha}\r\n"
+                      f"X-Hogar-Nonce: {nonce}\r\nX-Hogar-Firma: {f}\r\n\r\n".encode())
+            self.assertTrue(s.recv(100).startswith(b"HTTP/1.1 413 "))
+            s.close()
+
+    def test_rutas_y_metodos(self):
+        self.assertEqual(self.cliente.pedir("GET", "/v1/nada")[0], 404)
+        self.assertEqual(self.cliente.pedir("DELETE", "/v1/registros")[0], 405)
+        self.assertEqual(self.cliente.pedir("GET", "/v1/resumen?dias=8")[0], 400)
+        self.assertEqual(self.cliente.pedir("GET", "/v1/resumen?dias=30")[0], 200)
+        self.assertEqual(self.cliente.pedir("GET", "/v1/sugerencias?aparato=..%2F..")[0], 400)
+        self.assertEqual(self.cliente.pedir("POST", "/v1/sugerencias/00000000-0000-0000-0000-000000000000/respuesta",
+                                            {"id": "00000000-0000-0000-0000-000000000000", "hora": int(time.time() * 1000),
+                                             "respuesta": "si"})[0], 404)
+
+    def test_json_raro(self):
+        for cuerpo in (b"{\"registros\": [NaN]}", b"[" * 5000 + b"]" * 5000, b"\xff\xfe", b"no"):
+            self.assertEqual(self.cliente.pedir("POST", "/v1/registros", cuerpo=cuerpo)[0], 400)
+        self.assertEqual(self.cliente.pedir("POST", "/v1/registros",
+                                            {"registros": [registro_casa("x", "on", 1)] * 501})[0], 400)
