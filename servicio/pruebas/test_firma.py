@@ -107,31 +107,49 @@ class FirmaEnLaApi(ConServicio):
             s.close()
             self.assertRegex(respuesta, rb"^HTTP/1.1 4\d\d ")
 
-    def test_conexion_lenta_se_corta(self):
+    def _cortada_antes_de(self, s, trozo: bytes, cada: float, limite: float) -> float:
+        """Manda `trozo` cada `cada` segundos hasta que el servidor corta; devuelve cuánto tardó."""
+        inicio = time.monotonic()
+        s.setblocking(False)
+        while time.monotonic() - inicio < limite + 3:
+            try:
+                s.sendall(trozo)
+                if s.recv(1, socket.MSG_PEEK) == b"":
+                    break
+            except BlockingIOError:
+                pass
+            except OSError:
+                break
+            time.sleep(cada)
+        s.close()
+        return time.monotonic() - inicio
+
+    def test_cabeceras_lentas_se_cortan_pronto(self):
+        # M5: la línea de petición y las cabeceras tienen unos 5 s en total, no 30.
+        s = socket.create_connection(("127.0.0.1", self.cliente.puerto))
+        self.assertLess(self._cortada_antes_de(s, b"G", 0.3, 7), 7)
+
+    def test_cuerpo_lento_se_corta(self):
+        # M5: el cuerpo tiene que llegar a una velocidad mínima (unos 32 KiB/s), no a cuentagotas.
+        import secrets
+        fecha, nonce = str(int(time.time())), secrets.token_hex(16)
+        s = socket.create_connection(("127.0.0.1", self.cliente.puerto))
+        s.sendall(f"PUT /v1/catalogo HTTP/1.1\r\nContent-Length: 20000\r\nX-Hogar-Fecha: {fecha}\r\n"
+                  f"X-Hogar-Nonce: {nonce}\r\nX-Hogar-Firma: {'0' * 64}\r\n\r\n".encode())
+        self.assertLess(self._cortada_antes_de(s, b"x" * 100, 0.4, 8), 8)
+
+    def test_topes_de_conexiones(self):
+        # M5: el tope total es bastante mayor que 4 × el de una IP, para que 4 equipos no lo llenen.
         from hogar_memoria import red
-        anterior = red.PLAZO_S
-        red.PLAZO_S = 2
-        try:
-            s = socket.create_connection(("127.0.0.1", self.cliente.puerto))
-            inicio = time.monotonic()
-            s.settimeout(10)
-            try:
-                for _ in range(20):
-                    s.sendall(b"G")
-                    time.sleep(0.3)
-            except OSError:
-                pass
-            try:
-                s.recv(100)
-            except OSError:
-                pass
-            self.assertLess(time.monotonic() - inicio, 8)
-            s.close()
-        finally:
-            red.PLAZO_S = anterior
+        self.assertGreater(self.servidor._max_total, 4 * self.servidor._max_ip)
+        self.assertEqual(red.grupo_ip("2001:db8:1:2:aaaa::1"), red.grupo_ip("2001:db8:1:2:bbbb:cccc:dddd:9"))
+        self.assertNotEqual(red.grupo_ip("2001:db8:1:2::1"), red.grupo_ip("2001:db8:1:3::1"))
+        self.assertEqual(red.grupo_ip("::ffff:10.0.0.7"), "10.0.0.7")
+        self.assertEqual(red.grupo_ip("10.0.0.7"), "10.0.0.7")
+        self.assertEqual(red.grupo_ip("fe80::1%eth0"), red.grupo_ip("fe80::2"))
 
     def test_limite_de_conexiones_por_ip(self):
-        abiertas = [socket.create_connection(("127.0.0.1", self.cliente.puerto)) for _ in range(10)]
+        abiertas = [socket.create_connection(("127.0.0.1", self.cliente.puerto)) for _ in range(self.servidor._max_ip)]
         time.sleep(0.3)
         extra = socket.create_connection(("127.0.0.1", self.cliente.puerto))
         extra.settimeout(3)

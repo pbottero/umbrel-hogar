@@ -1,6 +1,7 @@
 """Servidor HTTP de la biblioteca estándar, endurecido: plazos totales, límites y sin detalles hacia fuera."""
 
 import io
+import ipaddress
 import json
 import socket
 import threading
@@ -13,7 +14,9 @@ from typing import Callable, NamedTuple
 MAX_LINEA = 4096
 MAX_CABECERAS_BYTES = 16_384
 MAX_CABECERAS = 40
-PLAZO_S = 30
+# Línea de petición y cabeceras: unos segundos en total. El cuerpo, a una velocidad mínima.
+PLAZO_CABECERAS_S = 5
+VELOCIDAD_MINIMA = 32 * 1024  # bytes por segundo
 TEXTOS = {400: "petición no válida", 401: "no autorizado", 403: "prohibido", 404: "no existe",
           405: "método no permitido", 411: "falta la longitud", 413: "demasiado grande", 414: "ruta demasiado larga",
           429: "demasiados intentos", 431: "cabeceras demasiado grandes", 500: "error interno", 503: "ocupado"}
@@ -39,6 +42,19 @@ class Rechazo(Exception):
     def __init__(self, codigo: int):
         super().__init__(codigo)
         self.codigo = codigo
+
+
+def grupo_ip(ip: str) -> str:
+    """Con quién se cuentan las conexiones y los fallos: la IPv4 tal cual; la IPv6, por su bloque /64."""
+    try:
+        d = ipaddress.ip_address(ip.split("%", 1)[0])
+    except ValueError:
+        return ip
+    if d.version == 6:
+        if d.ipv4_mapped:
+            return str(d.ipv4_mapped)
+        return str(ipaddress.ip_network(f"{d}/64", strict=False))
+    return str(d)
 
 
 def json_respuesta(codigo: int, datos, extra: dict | None = None) -> Respuesta:
@@ -76,25 +92,26 @@ class _LectorConPlazo(io.RawIOBase):
 class Servidor(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
-    request_queue_size = 16
+    request_queue_size = 64
 
-    def __init__(self, direccion, atender: Callable[[Peticion], Respuesta], max_conexiones: int = 32,
-                 max_por_ip: int = 10, permitida: Callable[[str], bool] | None = None):
+    def __init__(self, direccion, atender: Callable[[Peticion], Respuesta], max_conexiones: int = 96,
+                 max_por_ip: int = 8, permitida: Callable[[str], bool] | None = None):
+        # El tope total es mucho mayor que el de un equipo: hacen falta muchos para llenarlo.
         self.atender, self.permitida = atender, permitida
         self._total = threading.BoundedSemaphore(max_conexiones)
         self._por_ip: dict[str, int] = {}
-        self._max_ip = max_por_ip
+        self._max_ip, self._max_total = max_por_ip, max_conexiones
         self._cerrojo = threading.Lock()
         super().__init__(direccion, _Manejador)
 
     def process_request(self, request, client_address):
-        ip = client_address[0]
-        if self.permitida and not self.permitida(ip):
+        if self.permitida and not self.permitida(client_address[0]):
             self.shutdown_request(request)
             return
         if not self._total.acquire(blocking=False):
             self.shutdown_request(request)
             return
+        ip = grupo_ip(client_address[0])
         with self._cerrojo:
             if self._por_ip.get(ip, 0) >= self._max_ip:
                 self._total.release()
@@ -111,7 +128,7 @@ class Servidor(ThreadingHTTPServer):
         try:
             super().process_request_thread(request, client_address)
         finally:
-            self._soltar(client_address[0])
+            self._soltar(grupo_ip(client_address[0]))
 
     def _soltar(self, ip):
         with self._cerrojo:
@@ -134,7 +151,7 @@ class _Manejador(BaseHTTPRequestHandler):
     def setup(self):
         self.connection = self.request
         self.connection.settimeout(10)
-        self._lector = _LectorConPlazo(self.connection, PLAZO_S)
+        self._lector = _LectorConPlazo(self.connection, PLAZO_CABECERAS_S)
         self.rfile = io.BufferedReader(self._lector, 4096)
         self.wfile = socket.SocketIO(self.connection, "wb")
 
@@ -187,12 +204,14 @@ class _Manejador(BaseHTTPRequestHandler):
             if n > maximo:
                 raise Rechazo(413)
             self._lector.tope = self._lector.leidos + n + 4096
+            self._lector.limite_final = time.monotonic() + PLAZO_CABECERAS_S + n / VELOCIDAD_MINIMA
             datos = self.rfile.read(n) if n else b""
             if len(datos) != n:
                 raise Rechazo(400)
             return datos
 
-        r = self.server.atender(Peticion(metodo, objetivo, ruta, consulta, cabeceras, self.client_address[0], leer_cuerpo))
+        r = self.server.atender(Peticion(metodo, objetivo, ruta, consulta, cabeceras, grupo_ip(self.client_address[0]),
+                                       leer_cuerpo))
         self._enviar(r)
 
     def _enviar(self, r: Respuesta):

@@ -18,7 +18,8 @@ services:
     tmpfs:
       - /tmp:size=16m,mode=1777
     mem_limit: 300m
-    pids_limit: 64
+    # Hasta 96 conexiones a la API, 8 al panel y unos pocos hilos propios.
+    pids_limit: 160
     cpus: 1.0
     environment:
       APP_PASSWORD: ${APP_PASSWORD}
