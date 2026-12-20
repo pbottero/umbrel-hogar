@@ -1,0 +1,210 @@
+"""Servidor HTTP de la biblioteca estándar, endurecido: plazos totales, límites y sin detalles hacia fuera."""
+
+import io
+import json
+import socket
+import threading
+import time
+from email.utils import formatdate
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Callable, NamedTuple
+
+MAX_LINEA = 4096
+MAX_CABECERAS_BYTES = 16_384
+MAX_CABECERAS = 40
+PLAZO_S = 30
+TEXTOS = {400: "petición no válida", 401: "no autorizado", 403: "prohibido", 404: "no existe",
+          405: "método no permitido", 411: "falta la longitud", 413: "demasiado grande", 414: "ruta demasiado larga",
+          429: "demasiados intentos", 431: "cabeceras demasiado grandes", 500: "error interno", 503: "ocupado"}
+
+
+class Peticion(NamedTuple):
+    metodo: str
+    objetivo: str          # tal cual en la línea de petición (ruta y consulta)
+    ruta: str
+    consulta: str
+    cabeceras: dict        # en minúsculas
+    ip: str
+    leer_cuerpo: Callable  # leer_cuerpo(maximo) -> bytes, o lanza Rechazo
+
+
+class Respuesta(NamedTuple):
+    codigo: int
+    cuerpo: bytes
+    cabeceras: dict
+
+
+class Rechazo(Exception):
+    def __init__(self, codigo: int):
+        super().__init__(codigo)
+        self.codigo = codigo
+
+
+def json_respuesta(codigo: int, datos, extra: dict | None = None) -> Respuesta:
+    cuerpo = json.dumps(datos, ensure_ascii=False, separators=(",", ":")).encode()
+    return Respuesta(codigo, cuerpo, {"Content-Type": "application/json; charset=utf-8", **(extra or {})})
+
+
+def error(codigo: int) -> Respuesta:
+    return json_respuesta(codigo, {"error": TEXTOS.get(codigo, "error")})
+
+
+class _LectorConPlazo(io.RawIOBase):
+    """Lee del socket con un plazo total (contra conexiones lentas a propósito) y un tope de bytes."""
+
+    def __init__(self, sock: socket.socket, plazo: float):
+        self.sock, self.limite_final, self.tope = sock, time.monotonic() + plazo, MAX_CABECERAS_BYTES + MAX_LINEA
+        self.leidos = 0
+
+    def readable(self):
+        return True
+
+    def readinto(self, b):
+        resta = self.limite_final - time.monotonic()
+        if resta <= 0:
+            raise TimeoutError
+        if self.leidos >= self.tope:
+            raise Rechazo(431)
+        self.sock.settimeout(min(resta, 10))
+        vista = memoryview(b)[: max(0, min(len(b), self.tope - self.leidos))]
+        n = self.sock.recv_into(vista)
+        self.leidos += n
+        return n
+
+
+class Servidor(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+    request_queue_size = 16
+
+    def __init__(self, direccion, atender: Callable[[Peticion], Respuesta], max_conexiones: int = 32,
+                 max_por_ip: int = 10, permitida: Callable[[str], bool] | None = None):
+        self.atender, self.permitida = atender, permitida
+        self._total = threading.BoundedSemaphore(max_conexiones)
+        self._por_ip: dict[str, int] = {}
+        self._max_ip = max_por_ip
+        self._cerrojo = threading.Lock()
+        super().__init__(direccion, _Manejador)
+
+    def process_request(self, request, client_address):
+        ip = client_address[0]
+        if self.permitida and not self.permitida(ip):
+            self.shutdown_request(request)
+            return
+        if not self._total.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        with self._cerrojo:
+            if self._por_ip.get(ip, 0) >= self._max_ip:
+                self._total.release()
+                self.shutdown_request(request)
+                return
+            self._por_ip[ip] = self._por_ip.get(ip, 0) + 1
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._soltar(ip)
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._soltar(client_address[0])
+
+    def _soltar(self, ip):
+        with self._cerrojo:
+            n = self._por_ip.get(ip, 1) - 1
+            if n <= 0:
+                self._por_ip.pop(ip, None)
+            else:
+                self._por_ip[ip] = n
+        self._total.release()
+
+    def handle_error(self, request, client_address):
+        pass  # nada de trazas con datos de la petición
+
+
+class _Manejador(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server_version = ""
+    sys_version = ""
+
+    def setup(self):
+        self.connection = self.request
+        self.connection.settimeout(10)
+        self._lector = _LectorConPlazo(self.connection, PLAZO_S)
+        self.rfile = io.BufferedReader(self._lector, 4096)
+        self.wfile = socket.SocketIO(self.connection, "wb")
+
+    def handle(self):
+        try:
+            self._una()
+        except (Rechazo, TimeoutError, OSError, ValueError) as e:
+            codigo = e.codigo if isinstance(e, Rechazo) else 400
+            if not isinstance(e, (TimeoutError, OSError)):
+                self._enviar(error(codigo))
+
+    def _una(self):
+        linea = self.rfile.readline(MAX_LINEA + 1)
+        if not linea:
+            return
+        if len(linea) > MAX_LINEA:
+            raise Rechazo(414)
+        partes = linea.decode("latin-1").rstrip("\r\n").split(" ")
+        if len(partes) != 3 or partes[2] not in ("HTTP/1.1", "HTTP/1.0"):
+            raise Rechazo(400)
+        metodo, objetivo, _ = partes
+        if not metodo.isalpha() or not objetivo.startswith("/") or objetivo.startswith("//") or not objetivo.isprintable():
+            raise Rechazo(400)
+        cabeceras = {}
+        for _ in range(MAX_CABECERAS + 1):
+            l = self.rfile.readline(MAX_LINEA + 1)
+            if len(l) > MAX_LINEA:
+                raise Rechazo(431)
+            if l in (b"\r\n", b"\n", b""):
+                break
+            nombre, sep, valor = l.decode("latin-1").partition(":")
+            nombre = nombre.strip().lower()
+            if not sep or not nombre or " " in nombre:
+                raise Rechazo(400)
+            if nombre in cabeceras and nombre in ("content-length", "host", "x-hogar-firma", "x-hogar-nonce", "x-hogar-fecha"):
+                raise Rechazo(400)
+            cabeceras[nombre] = valor.strip()
+        else:
+            raise Rechazo(431)
+        if "transfer-encoding" in cabeceras:
+            raise Rechazo(411)
+        ruta, _, consulta = objetivo.partition("?")
+        self._leido = False
+
+        def leer_cuerpo(maximo: int) -> bytes:
+            texto = cabeceras.get("content-length", "0")
+            if not texto.isascii() or not texto.isdecimal():
+                raise Rechazo(400)
+            n = int(texto)
+            if n > maximo:
+                raise Rechazo(413)
+            self._lector.tope = self._lector.leidos + n + 4096
+            datos = self.rfile.read(n) if n else b""
+            if len(datos) != n:
+                raise Rechazo(400)
+            return datos
+
+        r = self.server.atender(Peticion(metodo, objetivo, ruta, consulta, cabeceras, self.client_address[0], leer_cuerpo))
+        self._enviar(r)
+
+    def _enviar(self, r: Respuesta):
+        try:
+            self.connection.settimeout(10)
+            cabeceras = [f"HTTP/1.1 {r.codigo} {HTTPStatus(r.codigo).phrase}",
+                         f"Date: {formatdate(usegmt=True)}", f"Content-Length: {len(r.cuerpo)}", "Connection: close",
+                         "Cache-Control: no-store", "X-Content-Type-Options: nosniff"]
+            cabeceras += [f"{k}: {v}" for k, v in r.cabeceras.items()]
+            self.wfile.write(("\r\n".join(cabeceras) + "\r\n\r\n").encode("latin-1") + r.cuerpo)
+        except OSError:
+            pass
+
+    def log_message(self, *args):
+        pass
