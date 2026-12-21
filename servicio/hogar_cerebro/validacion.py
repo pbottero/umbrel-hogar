@@ -15,6 +15,7 @@ HORA_MINIMA = 1_420_070_400_000  # 2015-01-01
 _ID = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 _ENTIDAD = re.compile(r"^[a-z_]{1,40}\.[a-z0-9_]{1,200}$")
 _DIA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_RELOJ = re.compile(r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
 # Caracteres de control y de dirección del texto (pueden disfrazar lo que se ve).
 _RAROS = {"Cc", "Cf", "Cs", "Co", "Cn"}
 
@@ -217,6 +218,55 @@ def respuesta(v) -> dict:
         "id": identificador(v.get("id")),
         "hora": hora(v.get("hora")),
         "respuesta": v["respuesta"],
+        "aparato": aparato(v.get("aparato"), obligatorio=False),
+        "persona": clave(v.get("persona"), "persona"),
+        "util": v.get("util") is not False,
+        "motivo": texto(v.get("motivo"), 300, nombre="motivo"),
+    }
+
+
+def _minuto(v, nombre: str) -> int:
+    if not isinstance(v, str) or not _RELOJ.match(v):
+        raise Invalido(f"{nombre} no válido")
+    return int(v[:2]) * 60 + int(v[3:])
+
+
+def _entero(v, minimo: int, maximo: int, nombre: str) -> int:
+    if not isinstance(v, int) or isinstance(v, bool) or not minimo <= v <= maximo:
+        raise Invalido(f"{nombre} no válido")
+    return v
+
+
+def preferencia(v) -> dict:
+    """Un cambio pedido sobre una sugerencia: callarla, solo en ciertos momentos o esperar más."""
+    v = objeto(v, "preferencia", True)
+    callar, solo_, espera = v.get("callar"), objeto(v.get("solo"), "solo"), v.get("espera")
+    if callar is not None and callar != "siempre":
+        callar = _entero(callar, 1, 365, "callar")
+    solo = {}
+    if solo_ and (solo_.get("desde") is not None or solo_.get("hasta") is not None):
+        solo["desde"], solo["hasta"] = _minuto(solo_.get("desde"), "desde"), _minuto(solo_.get("hasta"), "hasta")
+        if solo["desde"] == solo["hasta"]:
+            raise Invalido("horas no válidas")
+    if solo_ and solo_.get("dias") is not None:
+        if not isinstance(solo_["dias"], list) or not 1 <= len(solo_["dias"]) <= 7:
+            raise Invalido("dias no válido")
+        solo["dias"] = sorted({_entero(d, 1, 7, "dias") for d in solo_["dias"]})
+    if solo_ and solo_.get("casa") is not None:
+        if solo_["casa"] not in ("alguien", "vacia"):
+            raise Invalido("casa no válido")
+        solo["casa"] = solo_["casa"]
+    if espera is not None:
+        espera = _entero(espera, 1, 240, "espera")
+    if not callar and not solo and not espera:
+        raise Invalido("no dice qué cambiar")
+    if v.get("alcance", "esta") not in ("esta", "cosa"):
+        raise Invalido("alcance no válido")
+    return {
+        "id": identificador(v.get("id")),
+        "alcance": v.get("alcance", "esta"),
+        "callar": callar, "solo": solo, "espera": espera,
+        "nota": texto(v.get("nota"), 200, nombre="nota"),
         "aparato": aparato(v.get("aparato"), obligatorio=False),
         "persona": clave(v.get("persona"), "persona"),
     }

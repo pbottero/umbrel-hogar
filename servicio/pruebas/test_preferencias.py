@@ -1,0 +1,156 @@
+import json
+import uuid
+from datetime import datetime
+
+from hogar_cerebro import almacen, preferencias, tiempo
+from hogar_cerebro.detectores import Candidato
+
+from .base_prueba import ConServicio
+from .simulacion import Z
+
+
+def a_las(hora: int, minuto: int = 0, dia: int = 14) -> int:
+    """Diciembre de 2026: el 14 es lunes."""
+    return int(datetime(2026, 12, dia, hora, minuto, tzinfo=Z).timestamp() * 1000)
+
+
+class Preferencias(ConServicio):
+    def setUp(self):
+        super().setUp()
+        with self.memoria.base.escribir() as c:
+            self.sids = [almacen.sujeto_id(c, {"clave": f"luz.{i}", "nombre": f"Luz {i}", "tipo": "light"}) for i in range(3)]
+
+    def cand(self, i=0, clase="duracion", **mas) -> Candidato:
+        return Candidato(**{"tipo": "raro", "clase": clase, "partes": [f"{clase}|luz.{i}"], "sujetos": [self.sids[i]],
+                            "accion": "apagar", "valor": "off", "fuerza": 0.7,
+                            "datos": {"nombres": [f"Luz {i}"], "lleva": 7_200_000, "normal": 1_800_000, "vacia": False}, **mas})
+
+    def publicar(self, *cands) -> list[dict]:
+        self.memoria.gestor.publicar(list(cands), tiempo.ahora_ms())
+        return self.memoria.gestor.vivas()
+
+    def pedir(self, sid: str, codigo=200, **datos) -> str:
+        datos = {"id": str(uuid.uuid4()), "nota": "Un cambio", **datos}
+        r = self.cliente.pedir("POST", f"/v1/sugerencias/{sid}/preferencia", datos)
+        self.assertEqual((r[0], r[2]), (codigo, True), r[1])
+        return datos["id"]
+
+    def contestar(self, sid: str, **datos) -> None:
+        r = self.cliente.pedir("POST", f"/v1/sugerencias/{sid}/respuesta",
+                               {"id": str(uuid.uuid4()), "hora": tiempo.ahora_ms(), "respuesta": "no", **datos})
+        self.assertEqual(r[0], 200)
+
+    def lista(self) -> dict:
+        codigo, datos, valida = self.cliente.pedir("GET", "/v1/preferencias")
+        self.assertEqual((codigo, valida), (200, True))
+        return datos
+
+    def permitida(self, cand: Candidato, ahora: int) -> bool:
+        return bool(self.memoria.gestor._permitidas([cand], ahora))
+
+    def test_no_es_util_calla_mas_que_ahora_no_y_guarda_el_motivo(self):
+        s = self.publicar(self.cand())[0]
+        self.contestar(s["id"], util=False, motivo="Es la luz de noche del pasillo", persona="ana")
+        with self.memoria.base.leer() as c:
+            hasta = c.execute("SELECT hasta FROM silencios").fetchone()[0]
+        self.assertAlmostEqual((hasta - tiempo.ahora_ms()) / tiempo.DIA_MS, 21, delta=0.1)
+        contestada = self.lista()["contestadas"][0]
+        self.assertEqual((contestada["id"], contestada["motivo"], contestada["respuesta"]),
+                         (s["id"], "Es la luz de noche del pasillo", "no"))
+        # Al borrar lo de esa persona se va también lo que escribió.
+        self.assertEqual(self.cliente.pedir("POST", "/v1/borrar", {"confirmar": "BORRAR", "persona": "ana"})[0], 200)
+        with self.memoria.base.leer() as c:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM registros WHERE datos LIKE '%pasillo%'").fetchone()[0], 0)
+
+    def test_solo_a_ciertas_horas_y_vuelve_a_salir(self):
+        s = self.publicar(self.cand())[0]
+        self.contestar(s["id"], respuesta="nunca")
+        self.pedir(s["id"], solo={"desde": "22:00", "hasta": "07:00", "dias": [5]})
+        with self.memoria.base.leer() as c:
+            self.assertEqual(c.execute("SELECT hasta, nunca FROM silencios").fetchone(), (0, 0))
+        viernes, sabado = 18, 19
+        self.assertTrue(self.permitida(self.cand(), a_las(23, dia=viernes)))
+        self.assertTrue(self.permitida(self.cand(), a_las(3, dia=sabado)))      # sigue siendo la noche del viernes
+        self.assertFalse(self.permitida(self.cand(), a_las(3, dia=viernes)))
+        self.assertFalse(self.permitida(self.cand(), a_las(12, dia=viernes)))
+        self.assertFalse(self.permitida(self.cand(), a_las(23, dia=sabado)))
+        self.assertTrue(self.permitida(self.cand(1), a_las(12, dia=viernes)))   # las demás, igual que siempre
+
+    def test_solo_con_la_casa_vacia(self):
+        s = self.publicar(self.cand())[0]
+        self.pedir(s["id"], solo={"casa": "vacia"})
+        self.assertEqual(self.memoria.gestor.vivas(), [])
+        self.assertFalse(self.permitida(self.cand(), a_las(12)))                # no se sabe: se calla
+        for estado, sale in (("home", False), ("not_home", True)):
+            with self.memoria.base.escribir() as c:
+                p = almacen.sujeto_id(c, {"clave": "person.ana", "nombre": "Ana", "tipo": "person"})
+                c.execute("INSERT OR REPLACE INTO estados VALUES(?,?,1,1)", (p, estado))
+            self.assertEqual(self.permitida(self.cand(), a_las(12)), sale)
+
+    def test_callar_una_cosa_entera_y_deshacerlo(self):
+        vivas = self.publicar(self.cand(), self.cand(1))
+        s = next(x for x in vivas if x["sujetos"] == ["luz.0"])
+        cual = self.pedir(s["id"], alcance="cosa", callar="siempre")
+        self.assertEqual([x["sujetos"] for x in self.memoria.gestor.vivas()], [["luz.1"]])
+        otra = self.cand(clase="hora", tipo="rutina")
+        self.assertFalse(self.permitida(otra, a_las(12)))
+        # Lo de seguridad sale aunque se haya callado la cosa.
+        self.assertTrue(self.permitida(self.cand(clase="seguridad", importancia=3), a_las(12)))
+        self.assertEqual(self.lista()["preferencias"][0]["id"], cual)
+        self.assertEqual(self.cliente.pedir("POST", "/v1/preferencias/quitar", {"id": cual})[0], 200)
+        self.assertTrue(self.permitida(otra, a_las(12)))
+        self.assertEqual(self.cliente.pedir("POST", "/v1/preferencias/quitar", {"id": cual})[0], 404)
+
+    def test_quitar_un_nunca(self):
+        s = self.publicar(self.cand())[0]
+        self.contestar(s["id"], respuesta="nunca")
+        self.assertTrue(self.memoria.gestor._silenciada(["duracion|luz.0"], tiempo.ahora_ms()))
+        self.assertTrue(self.lista()["contestadas"][0]["callada"])
+        self.assertEqual(self.cliente.pedir("POST", "/v1/preferencias/quitar", {"id": s["id"]})[0], 200)
+        self.assertFalse(self.memoria.gestor._silenciada(["duracion|luz.0"], tiempo.ahora_ms()))
+        self.assertFalse(self.lista()["contestadas"][0]["callada"])
+
+    def test_callar_unos_dias_y_manda_lo_ultimo(self):
+        s = self.publicar(self.cand())[0]
+        self.pedir(s["id"], callar=10)
+        ahora = tiempo.ahora_ms()
+        self.assertFalse(self.permitida(self.cand(), ahora + 9 * tiempo.DIA_MS))
+        self.assertTrue(self.permitida(self.cand(), ahora + 11 * tiempo.DIA_MS))
+        self.pedir(s["id"], callar="siempre")
+        self.assertEqual(len(self.lista()["preferencias"]), 1)
+        self.assertFalse(self.permitida(self.cand(), ahora + 11 * tiempo.DIA_MS))
+
+    def test_esperar_mas(self):
+        s = self.publicar(self.cand())[0]
+        self.pedir(s["id"], espera=60)
+        ahora = tiempo.ahora_ms()
+        with self.memoria.base.escribir() as c:
+            c.execute("INSERT INTO modelos(clave, cuerpo) VALUES('duraciones', ?)",
+                      (json.dumps({str(self.sids[0]): {"limite": 30 * 60_000, "normal": 20 * 60_000}}),))
+        for minutos, sale in ((45, False), (89, False), (95, True)):
+            with self.memoria.base.escribir() as c:
+                c.execute("INSERT OR REPLACE INTO estados VALUES(?, 'on', ?, ?)", (self.sids[0], ahora - minutos * 60_000, ahora))
+            self.assertEqual(any(x.clase == "duracion" for x in self.memoria.gestor._raros(ahora)), sale, minutos)
+
+    def test_lo_que_no_vale(self):
+        s = self.publicar(self.cand())[0]
+        for datos in ({}, {"callar": 0}, {"callar": True}, {"callar": "nunca"}, {"espera": 1000}, {"solo": {}},
+                      {"solo": {"desde": "22:00"}}, {"solo": {"desde": "9:00", "hasta": "10:00"}}, {"solo": {"dias": [0]}},
+                      {"solo": {"dias": []}}, {"solo": {"casa": "llena"}}, {"callar": 1, "alcance": "todo"},
+                      {"solo": {"desde": "10:00", "hasta": "10:00"}}):
+            self.pedir(s["id"], codigo=400, **datos)
+        self.pedir(str(uuid.uuid4()), codigo=404, callar=1)
+        self.assertEqual(self.cliente.pedir("GET", f"/v1/sugerencias/{s['id']}/preferencia")[0], 405)
+        with self.memoria.base.escribir() as c:
+            c.execute("UPDATE sugerencias SET importancia=3")
+        self.pedir(s["id"], codigo=400, callar="siempre")
+        with self.memoria.base.escribir() as c:
+            c.execute("UPDATE sugerencias SET importancia=1, tipo='rutina'")
+        self.pedir(s["id"], codigo=400, espera=30)
+        self.pedir(s["id"], callar="siempre")
+
+    def test_borrar_se_lleva_las_preferencias(self):
+        s = self.publicar(self.cand())[0]
+        self.pedir(s["id"], callar=5, persona="ana")
+        self.assertEqual(self.cliente.pedir("POST", "/v1/borrar", {"confirmar": "BORRAR", "persona": "ana"})[0], 200)
+        self.assertEqual(self.lista()["preferencias"], [])

@@ -5,7 +5,7 @@ import re
 import uuid
 from datetime import timedelta
 
-from . import tiempo
+from . import preferencias, tiempo
 
 VENTANA_CASA_MS = 120_000
 # Una orden y su efecto: el cambio llega como mucho 90 s después (o 5 s antes, por relojes distintos).
@@ -281,6 +281,7 @@ def _olvidar(c, claves: set, nombres: set) -> None:
     for parte, in c.execute("SELECT parte FROM silencios").fetchall():
         if set(parte.split("|")) & claves:
             c.execute("DELETE FROM silencios WHERE parte=?", (parte,))
+    preferencias.olvidar(c, claves, patrones)
 
 
 def _quitar_sujetos(c, ids: set) -> tuple[set, set]:
@@ -335,7 +336,7 @@ def borrar(c, tipo: str, valor, zona_casa) -> int:
     if tipo == "todo":
         n = c.execute("SELECT (SELECT COUNT(*) FROM registros) + (SELECT COUNT(*) FROM medidas)").fetchone()[0]
         for tabla in ("registros", "medidas", "estados", "catalogos", "rutinas", "modelos", "sugerencias",
-                      "silencios", "textos", "aparatos", "sujetos"):
+                      "silencios", "textos", "aparatos", "sujetos", "preferencias"):
             c.execute(f"DELETE FROM {tabla}")  # nombres fijos, no vienen de fuera
         return n
     claves, nombres = set(), set()
@@ -349,6 +350,7 @@ def borrar(c, tipo: str, valor, zona_casa) -> int:
         tocados = {s for s, in c.execute("SELECT DISTINCT sujeto FROM registros WHERE aparato=? AND sujeto IS NOT NULL",
                                           (valor,))}
         n = c.execute("DELETE FROM registros WHERE aparato=?", (valor,)).rowcount
+        c.execute("DELETE FROM preferencias WHERE aparato=?", (valor,))
         tocados |= _quitar_aparatos(c, {valor})
         huerfanos = _sin_uso(c, tocados)
         n += c.execute(f"SELECT COUNT(*) FROM registros WHERE sujeto IN ({','.join('?' * len(huerfanos))})",
@@ -360,6 +362,7 @@ def borrar(c, tipo: str, valor, zona_casa) -> int:
         tocados = {s for s, in c.execute("SELECT DISTINCT sujeto FROM registros WHERE persona=? AND sujeto IS NOT NULL",
                                           (valor,))}
         n = c.execute("DELETE FROM registros WHERE persona=?", (valor,)).rowcount
+        c.execute("DELETE FROM preferencias WHERE persona=?", (valor,))
         claves.add(valor)
         # Su nombre en los catálogos guardados, y su entrada en ellos.
         for aid, cuerpo in c.execute("SELECT aparato, cuerpo FROM catalogos").fetchall():

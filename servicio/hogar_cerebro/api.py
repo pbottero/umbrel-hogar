@@ -10,8 +10,9 @@ from .red import Peticion, Respuesta, Rechazo, error, json_respuesta
 MAX_CUERPO = {"/v1/registros": 2 * 1024 * 1024, "/v1/catalogo": 1024 * 1024}
 MAX_CUERPO_PEQUENO = 16 * 1024
 _RESPUESTA = re.compile(r"^/v1/sugerencias/([0-9a-fA-F-]{36})/respuesta$")
+_PREFERENCIA = re.compile(r"^/v1/sugerencias/([0-9a-fA-F-]{36})/preferencia$")
 RUTAS = {"/v1/registros": "POST", "/v1/catalogo": "PUT", "/v1/sugerencias": "GET", "/v1/resumen": "GET",
-         "/v1/estado": "GET", "/v1/borrar": "POST"}
+         "/v1/estado": "GET", "/v1/borrar": "POST", "/v1/preferencias": "GET", "/v1/preferencias/quitar": "POST"}
 
 
 class Api:
@@ -62,9 +63,10 @@ class Api:
     def _ruta(self, p: Peticion, cuerpo: bytes) -> tuple[int, dict]:
         metodo_ok = RUTAS.get(p.ruta)
         m = _RESPUESTA.match(p.ruta)
-        if metodo_ok is None and m is None:
+        pref = _PREFERENCIA.match(p.ruta)
+        if metodo_ok is None and m is None and pref is None:
             return 404, {"error": "no existe"}
-        if (m and p.metodo != "POST") or (metodo_ok and p.metodo != metodo_ok):
+        if ((m or pref) and p.metodo != "POST") or (metodo_ok and p.metodo != metodo_ok):
             return 405, {"error": "método no permitido"}
         try:
             consulta = dict(parse_qsl(p.consulta, keep_blank_values=True, strict_parsing=False, max_num_fields=10))
@@ -81,6 +83,8 @@ class Api:
                 if dias not in ("7", "30", "365"):
                     return 400, {"error": "dias no válido"}
                 return 200, self.m.resumen(int(dias))
+            if p.ruta == "/v1/preferencias":
+                return 200, self.m.preferencias()
             datos = validacion.leer_json(cuerpo)
             if p.ruta == "/v1/registros":
                 return 200, self.m.registros(datos)
@@ -88,6 +92,12 @@ class Api:
                 return 200, self.m.catalogo(validacion.catalogo(datos))
             if p.ruta == "/v1/borrar":
                 return 200, self.m.borrar(*validacion.borrado(datos))
+            if p.ruta == "/v1/preferencias/quitar":
+                cual = validacion.identificador(validacion.objeto(datos, "quitar", True).get("id"))
+                return (200, {}) if self.m.quitar_preferencia(cual) else (404, {"error": "no existe"})
+            if pref:
+                bien = self.m.preferir(pref.group(1).lower(), validacion.preferencia(datos))
+                return (200, {}) if bien else (404, {"error": "no existe"})
             r = validacion.respuesta(datos)  # su `id` es el de la respuesta (para no contarla dos veces)
             if not self.m.responder(m.group(1).lower(), r):
                 return 404, {"error": "no existe"}

@@ -1,8 +1,11 @@
 import json
+import tempfile
 import time
 import uuid
+from pathlib import Path
+from unittest import mock
 
-from hogar_cerebro import almacen, validacion
+from hogar_cerebro import almacen, base, validacion
 
 from .ayuda import ZONA, catalogo, registro_casa
 from .base_prueba import ConServicio
@@ -327,8 +330,22 @@ class Copias(ConServicio):
 
     def test_migraciones_con_version(self):
         with self.memoria.base.leer() as c:
-            self.assertEqual(c.execute("PRAGMA user_version").fetchone()[0], 1)
+            self.assertEqual(c.execute("PRAGMA user_version").fetchone()[0], len(base.MIGRACIONES))
             self.assertEqual(c.execute("PRAGMA journal_mode").fetchone()[0], "wal")
+
+    def test_una_base_de_la_1_1_se_pone_al_dia_sin_perder_nada(self):
+        with tempfile.TemporaryDirectory() as d:
+            ruta = Path(d) / "vieja.sqlite"
+            with mock.patch.object(base, "MIGRACIONES", base.MIGRACIONES[:1]):
+                vieja = base.Base(ruta)
+                with vieja.escribir() as c:
+                    c.execute("INSERT INTO silencios(parte, hasta, nunca) VALUES('duracion|luz', 5, 1)")
+                vieja.cerrar()
+            nueva = base.Base(ruta)
+            with nueva.leer() as c:
+                self.assertEqual(c.execute("SELECT hasta, nunca FROM silencios").fetchone(), (5, 1))
+                self.assertEqual(c.execute("SELECT COUNT(*) FROM preferencias").fetchone()[0], 0)
+            nueva.cerrar()
 
 
 class Validacion(ConServicio):

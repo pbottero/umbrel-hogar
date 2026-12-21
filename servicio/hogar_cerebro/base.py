@@ -48,6 +48,12 @@ MIGRACIONES = [
         sies INTEGER NOT NULL DEFAULT 0, nunca INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
     CREATE TABLE textos(clave TEXT PRIMARY KEY, hora INTEGER NOT NULL, cuerpo TEXT NOT NULL) WITHOUT ROWID;
     """,
+    # 2 (1.2.0): lo que en casa se ha pedido cambiar de las sugerencias
+    """
+    CREATE TABLE preferencias(
+        id TEXT PRIMARY KEY, hora INTEGER NOT NULL, partes TEXT NOT NULL, cuerpo TEXT NOT NULL,
+        titulo TEXT NOT NULL, nota TEXT, aparato TEXT, persona TEXT) WITHOUT ROWID;
+    """,
 ]
 
 

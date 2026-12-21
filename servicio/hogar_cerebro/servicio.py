@@ -6,7 +6,8 @@ import threading
 import time
 from collections import Counter
 
-from . import almacen, base as base_, claves, config, firma, gestor as gestor_, modelo as modelo_, resumen, tiempo, tls
+from . import almacen, base as base_, claves, config, firma, gestor as gestor_, modelo as modelo_
+from . import preferencias, resumen, tiempo, tls
 from .ha import Configuracion, Conector
 from .validacion import Invalido, registro as validar_registro, medida as validar_medida
 
@@ -108,6 +109,18 @@ class Memoria:
 
     def responder(self, sid: str, r: dict) -> bool:
         return self.gestor.responder(sid, r)
+
+    def preferencias(self) -> dict:
+        with self.base.leer() as c:
+            return preferencias.lista(c)
+
+    def preferir(self, sid: str, r: dict) -> bool:
+        with self.base.escribir() as c:
+            return preferencias.guardar(c, sid, r, tiempo.ahora_ms())
+
+    def quitar_preferencia(self, cual: str) -> bool:
+        with self.base.escribir() as c:
+            return preferencias.quitar(c, cual)
 
     def resumen(self, dias: int) -> dict:
         ahora = time.monotonic()
