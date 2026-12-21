@@ -66,14 +66,14 @@ apunta por dónde se ha entrado, sigue el recorrido y avisa a los móviles, sin 
 ## Avisos a los móviles
 
 Opcional. Con la clave de Apple, los avisos de Hogar salen de aquí directos a Apple, y además se piden a Home Assistant, que
-los manda a quien falte. Que haya dos salidas es a propósito: un aviso de humo no puede depender de una sola. Para que no
-suenen dos veces, haz el paso 3 antes de que se apunte ningún aparato.
+los manda a quien falte. Que haya dos salidas es a propósito: un aviso de humo no puede depender de una sola. La clave va
+la última: es lo que enciende los avisos directos, y antes de eso Home Assistant tiene que saber preguntar aquí, o sonarían dos veces.
 
-1. Copia en `data/avisos` la clave `AuthKey.p8` y un `apns.json` como este, con tus datos:
-   `{"key_id": "ABCDE12345", "team_id": "FGHIJ67890", "topic": "com.ejemplo.app"}`.
-2. Abre Hogar una vez en cada aparato: se apunta solo.
-3. Para que Home Assistant también los pida aquí, copia `data/avisos/para-home-assistant.json` a su carpeta de avisos con
+1. Copia `data/avisos/para-home-assistant.json` (lo crea el servicio al arrancar) a la carpeta de avisos de Home Assistant con
    el nombre `cerebro.json`. Lleva una clave que solo sirve para pedir un aviso.
+2. Abre Hogar una vez en cada aparato: se apunta solo.
+3. Copia en `data/avisos` un `apns.json` como este, con tus datos, y la clave `AuthKey.p8`:
+   `{"key_id": "ABCDE12345", "team_id": "FGHIJ67890", "topic": "com.ejemplo.app"}`.
 
 Quien pide un aviso tiene que tener otra salida: `503` o ningún enviado quieren decir que aquí no se ha podido.
 
