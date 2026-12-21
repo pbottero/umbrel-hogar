@@ -4,7 +4,7 @@ name: Cerebro de Hogar
 tagline: Aprende las costumbres de casa y propone ideas a la app Hogar
 icon: data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGQ9Ik0wIDBoMTAyNHYxMDI0SDB6IiBmaWxsPSIjZmZmIi8+PHBhdGggZD0iTTE4OC41IDU5NCA1MTIgMzA2LjUgODM1LjUgNTk0IiBmaWxsPSJub25lIiBzdHJva2U9IiNlODYzMmIiIHN0cm9rZS13aWR0aD0iMTAzIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cGF0aCBkPSJNNTEyIDUyNlE1MjggNjMxIDYzMyA2NDcgNTI4IDY2MyA1MTIgNzY4IDQ5NiA2NjMgMzkxIDY0NyA0OTYgNjMxIDUxMiA1MjZ6IiBmaWxsPSIjZTg2MzJiIi8+PC9zdmc+Cg==
 category: automation
-version: "1.2.1"
+version: "1.3.0"
 port: 8470
 description: >-
   Servicio para la app Hogar. Guarda, solo en este equipo, lo que pasa en casa (lo que cuentan Home Assistant
@@ -13,7 +13,11 @@ description: >-
   estadísticas de uso que enseña Hogar en Ajustes.
 
 
-  Nunca acciona nada: solo propone, y la app pregunta antes. Nunca propone abrir, desbloquear ni quitar la alarma.
+  En casa nunca acciona nada: solo propone, y la app pregunta antes. Nunca propone abrir, desbloquear ni quitar la alarma.
+
+
+  Si se conecta con AdGuard Home, resume con qué servicios habla cada aparato elegido (móviles y ordenadores, no) y
+  avisa de lo raro. Solo bloquea en AdGuard lo que se confirma en la app.
 
 
   Qué se propone y en qué orden lo decide siempre el código, con estadística. De forma opcional (desactivado por
@@ -23,7 +27,7 @@ description: >-
 
   En esta página se conecta con Home Assistant. La app Hogar habla con el servicio por el puerto 8471, con la clave
   que enseña esta página.
-releaseNotes: "La página ya no dice que Hogar está conectada cuando todavía no lo está."
+releaseNotes: "Con AdGuard conectado, Hogar enseña con quién habla cada aparato de la red, avisa de lo raro y deja bloquearlo."
 developer: pbottero
 website: https://github.com/pbottero/umbrel-hogar
 repo: https://github.com/pbottero/umbrel-hogar

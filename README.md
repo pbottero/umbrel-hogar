@@ -10,7 +10,10 @@ Tienda de apps de Umbrel con una sola app: **Cerebro de Hogar**, el servicio que
   un sensor que deja de dar señales.
 - Prepara las estadísticas de uso que enseña Hogar en Ajustes.
 
-Nunca acciona nada: solo propone, y la app pregunta antes. Nunca propone abrir, desbloquear ni quitar la alarma.
+- Con AdGuard Home conectado (opcional), resume con qué servicios habla cada aparato de la red, avisa de destinos
+  peligrosos, nuevos o de un uso raro, y bloquea a un aparato lo que se confirme en la app.
+
+En casa nunca acciona nada: solo propone, y la app pregunta antes. Nunca propone abrir, desbloquear ni quitar la alarma.
 La única escritura en Home Assistant es llamar a `shell_command.hogar_enviar` para mandar un aviso.
 
 Inteligencia artificial local opcional (desactivada por defecto): un modelo pequeño en llama.cpp, sin salida a
@@ -23,13 +26,28 @@ la frase preparada.
 1. En Umbrel, App Store → menú → Tiendas de la comunidad, añade `https://github.com/pbottero/umbrel-hogar`.
 2. Instala **Cerebro de Hogar**.
 3. Ábrela y conecta Home Assistant (dirección de la red de casa y un token de larga duración de un administrador).
-4. En la app Hogar, pon la dirección del Umbrel, el puerto **8471** y la clave que enseña la página de la app
+4. Si quieres ver qué hacen los aparatos de la red, conecta también AdGuard en esa página (usuario y contraseña).
+5. En la app Hogar, pon la dirección del Umbrel, el puerto **8471** y la clave que enseña la página de la app
    (no la contraseña de Umbrel). La primera vez, Hogar fija el certificado del servicio comprobándolo con esa clave.
 
 | Puerto | Para qué |
 |---|---|
 | 8470 | Página de la app, detrás del acceso de Umbrel |
 | 8471 | API para la app Hogar, por HTTPS con certificado propio que la app fija; cada petición y cada respuesta, firmadas |
+
+## La red, con AdGuard
+
+AdGuard ve a qué nombres pregunta cada aparato: no el contenido, ni cuántos datos envía. Un aparato con su propio
+DNS (o con DNS cifrado) se lo salta, y entonces ni se ve ni se puede bloquear así.
+
+- Solo se piden las consultas de los aparatos elegidos en la app, uno a uno. Móviles, tabletas y ordenadores no se
+  pueden elegir.
+- Hacen falta equipos con nombre en AdGuard (Ajustes → Clientes), con su IP y mejor también su MAC.
+- Aprende una semana de cada aparato antes de decir que algo suyo es raro (aprovecha lo que AdGuard ya guarda).
+- Los bloqueos son reglas propias de AdGuard (`||dominio^$client='Nombre'`) y servicios bloqueados del equipo: se
+  ven y se quitan también desde la web de AdGuard. Si allí se cambia el nombre del equipo, sus reglas dejan de valer.
+
+`python3.13 -m pruebas.adguard_falso` levanta un AdGuard inventado para probar.
 
 ## Desarrollo
 
