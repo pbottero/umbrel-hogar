@@ -127,6 +127,42 @@ class Leer(ConAdGuard):
         with self.memoria.base.leer() as c:
             self.assertEqual(c.execute("SELECT COUNT(*) FROM red_horas").fetchone()[0], 0)
 
+    def consultas(self, cual):
+        return self.v.ficha(cual, 7, AHORA)["consultas"]
+
+    def pedidas(self, ip):
+        return len([p for p in self.ad.peticiones if f"%22{ip}%22" in p])
+
+    def test_uno_que_falla_siempre_no_para_a_los_demas(self):
+        self.ad.rotas = {"192.168.50.12"}   # el robot, en medio
+        self.casa(CAMARA, ROBOT, TELE)
+        self.assertEqual([a["id"] for a in self.v._vigilados()].index(ROBOT), 1)
+        self.assertEqual(self.v.estado, "conectado")
+        self.assertGreater(self.consultas(CAMARA), 0)
+        self.assertGreater(self.consultas(TELE), 0)
+        self.assertEqual(self.consultas(ROBOT), 0)
+        self.assertEqual(self.v.sin_leer(), ["Robot"])
+        self.assertEqual({a["id"]: a["estado"] for a in self.v.lista(AHORA)["aparatos"]}[ROBOT], "no se lee")
+        # Vueltas cada 5 minutos durante un día: los demás se leen siempre; él, a los 5, 10, 20, 40… minutos y luego cada 6 horas.
+        robot, tele = self.pedidas("192.168.50.12"), self.pedidas("192.168.50.11")
+        for i in range(1, 289):
+            self.v.vuelta(AHORA + i * 300_000)
+        self.assertEqual(self.pedidas("192.168.50.12") - robot, 9)
+        self.assertEqual(self.pedidas("192.168.50.11") - tele, 288)
+        # Cuando vuelve, se lee entero lo que faltaba y deja de salir.
+        self.ad.rotas = set()
+        self.v.vuelta(AHORA + DIA + 6 * HORA)
+        self.assertGreater(self.consultas(ROBOT), 0)
+        self.assertEqual(self.v.sin_leer(), [])
+
+    def test_si_deja_de_mirarse_ya_no_falla(self):
+        self.ad.rotas = {"192.168.50.12"}
+        self.casa(ROBOT, TELE)
+        self.elegir(TELE)
+        self.assertEqual(self.v.sin_leer(), [])
+        self.v.vuelta(AHORA)
+        self.assertEqual(self.v._fallos, {})
+
     def test_contrasena_mala_no_insiste(self):
         self.v._cliente_fijo = ClienteAdGuard(f"http://127.0.0.1:{self.ad.server_address[1]}", USUARIO, "otra")
         with self.assertRaises(SinPermiso):
@@ -222,6 +258,16 @@ class Avisar(ConAdGuard):
                 c.execute("INSERT OR IGNORE INTO red_presencia VALUES(?, ?)", (CAMARA, AHORA - h * HORA))
         self.v.vuelta(AHORA)
         self.assertEqual(self.aviso("poco"), [(CAMARA, None)])
+
+    def test_no_poder_leerlo_no_es_que_calle(self):
+        self.aparato(range(1, 14))
+        self.v.vuelta(AHORA)
+        self.ad.rotas = {"192.168.50.13"}
+        with self.memoria.base.escribir() as c:
+            for h in range(24):
+                c.execute("INSERT OR IGNORE INTO red_presencia VALUES(?, ?)", (CAMARA, AHORA - h * HORA))
+        self.v.vuelta(AHORA)
+        self.assertEqual(self.aviso("poco"), [])
 
     def test_si_callan_todos_no_es_culpa_suya(self):
         self.casa(ROBOT, CAMARA, HUE)

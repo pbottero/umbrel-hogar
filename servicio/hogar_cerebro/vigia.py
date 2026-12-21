@@ -21,6 +21,7 @@ from .validacion import Invalido
 ESPERA_BLOQUEO = 5  # segundos
 HORA_MS = 3_600_000
 CADA_S = 300
+ESPERA_MAX_MS = 6 * HORA_MS   # un aparato que falla siempre se vuelve a probar cada vez más tarde, hasta esto
 HISTORIA_DIAS = 14       # lo que guarda AdGuard: con eso ya se empieza sabiendo algo
 GUARDAR_DIAS = 90
 APRENDER_DIAS = 7        # sin una semana de un aparato no se dice que algo suyo es raro
@@ -113,6 +114,7 @@ class Vigia(threading.Thread):
         self._equipos: dict[str, dict] = {}       # MAC → {ip, conectado}, según el router
         self._equipos_hora = float("-inf")
         self._servicios: list[dict] = []
+        self._fallos: dict[str, tuple[int, int]] = {}   # aparato → (veces seguidas que no se ha podido leer, hasta cuándo esperar)
 
     def cliente(self):
         if self._cliente_fijo:
@@ -135,7 +137,9 @@ class Vigia(threading.Thread):
                 self.estado = "sin conexion"
                 print(f"vigía: {type(e).__name__}", flush=True)
             # Sin configurar no hay nada que mirar hasta que alguien ponga la clave en la página.
-            self.config.cambio.wait(CADA_S if self.estado != "falta" else 3600)
+            if self.config.cambio.wait(CADA_S if self.estado != "falta" else 3600):
+                # Han cambiado los datos o la lista: los que fallaban se prueban ya.
+                self._fallos = {cual: (veces, 0) for cual, (veces, _) in self._fallos.items()}
 
     def vuelta(self, ahora: int | None = None) -> None:
         cliente = self.cliente()
@@ -150,12 +154,35 @@ class Vigia(threading.Thread):
             nombres, _ = cliente.filtros()
         listas = {i for i, n in nombres.items() if _AMENAZAS.search(n)}
         self._mirar_router()
-        for a in self._vigilados():
-            self._leer(cliente, a, listas, ahora)
+        self._leer_todos(cliente, listas, ahora)
         self._presencia(ahora)
         self.revisar(ahora)
         self.estado = "conectado"
         self._resumen_del_dia(ahora)
+
+    def _leer_todos(self, cliente, listas: set[int], ahora: int) -> None:
+        """Cada aparato por su cuenta: si uno falla, se sigue con el siguiente y solo ese espera, cada vez más."""
+        vigilados = self._vigilados()
+        self._fallos = {a["id"]: self._fallos[a["id"]] for a in vigilados if a["id"] in self._fallos}
+        for a in vigilados:
+            veces, hasta = self._fallos.get(a["id"], (0, 0))
+            if ahora < hasta:
+                continue
+            try:
+                self._leer(cliente, a, listas, ahora)
+            except SinPermiso:
+                raise   # la contraseña es la misma para todos: insistir haría que AdGuard cerrase la puerta
+            except Exception as e:
+                espera = min(CADA_S * 1000 * 2 ** min(veces, 10), ESPERA_MAX_MS)
+                self._fallos[a["id"]] = (veces + 1, ahora + espera)
+                print(f"vigía: un aparato no se puede leer ({type(e).__name__}), van {veces + 1}", flush=True)
+            else:
+                self._fallos.pop(a["id"], None)
+
+    def sin_leer(self) -> list[str]:
+        """Los nombres de los aparatos que ahora mismo no se pueden leer, para la página."""
+        fallos = dict(self._fallos)
+        return sorted((a["nombre"] for a in self._vigilados() if a["id"] in fallos), key=str.lower) if fallos else []
 
     def _sincronizar(self, fichas: list[dict]) -> None:
         vistos = []
@@ -256,9 +283,11 @@ class Vigia(threading.Thread):
             encendido = {a["id"]: c.execute("SELECT COUNT(*) FROM red_presencia WHERE aparato=? AND hora > ?",
                                             (a["id"], ahora - tiempo.DIA_MS)).fetchone()[0] for a in aparatos}
         nuevos = []
-        callados = [a for a in aparatos if _callado(cifras[a["id"]], encendido[a["id"]])]
+        # De los que no se han podido leer no se sabe si callan.
+        leidos = [a for a in aparatos if a["id"] not in self._fallos]
+        callados = [a for a in leidos if _callado(cifras[a["id"]], encendido[a["id"]])]
         # Si se callan casi todos a la vez, lo que falla es AdGuard o el servidor, no los aparatos.
-        if len(callados) > 1 and len(callados) * 2 > len(aparatos):
+        if len(callados) > 1 and len(callados) * 2 > len(leidos):
             callados = []
         for a in aparatos:
             sabido = a["desde"] is not None and ahora - a["desde"] >= APRENDER_DIAS * tiempo.DIA_MS
@@ -366,6 +395,8 @@ class Vigia(threading.Thread):
                         uno["estado"] = "mirar"
                     elif self._ip_de(a) is None:
                         uno["estado"] = "direccion"
+                    elif a["id"] in self._fallos:
+                        uno["estado"] = "no se lee"
                     elif semana < 20 and horas >= 22:
                         uno["estado"] = "no se ve"
                     elif a["desde"] is None:

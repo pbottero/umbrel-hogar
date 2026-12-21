@@ -139,7 +139,8 @@ class Panel:
             clave=self.m.clave_api.actual(), hogar=self.m.base.ajuste("hogar_visto"),
             puerto=int(self.m.ajustes.puerto_api), csrf=self._token(int(time.time() // 3600)),
             equipo=p.cabeceras.get("host", ""), mensaje=mensaje,
-            adguard=(self.m.config_adguard.leer() or (None, None))[:2], red=self.m.vigia.estado)
+            adguard=(self.m.config_adguard.leer() or (None, None))[:2], red=self.m.vigia.estado,
+            sin_leer=self.m.vigia.sin_leer())
 
 
 def _texto(codigo: int) -> Respuesta:

@@ -115,7 +115,8 @@ def _boton(ruta: str, csrf: str, texto: str) -> str:
 
 
 def dibujar(e: dict, *, zona, direccion: str | None, clave: str, hogar: int | None, puerto: int, csrf: str,
-            equipo: str, mensaje: str | None, adguard: tuple = (None, None), red: str = "falta") -> str:
+            equipo: str, mensaje: str | None, adguard: tuple = (None, None), red: str = "falta",
+            sin_leer: tuple | list = ()) -> str:
     e_ = html.escape
     ahora = datetime.fromtimestamp(tiempo.ahora_ms() / 1000, tz=zona)
     estado = e["ha"]["estado"]
@@ -156,6 +157,10 @@ def dibujar(e: dict, *, zona, direccion: str | None, clave: str, hogar: int | No
     elif red == "falta":
         red = "conectando"
     red_color, red_corto = RED.get(red, RED["conectando"])
+    red_fallos = ""
+    if sin_leer and red == "conectado":
+        red_color, red_corto = "ojo", "Falla un aparato" if len(sin_leer) == 1 else f"Fallan {len(sin_leer)} aparatos"
+        red_fallos = f"""<p class="aviso mal" role="status">No se puede leer: {e_(", ".join(sin_leer))}. Se vuelve a probar solo.</p>"""
     formulario_red = f"""<form method="post" action="/adguard"><input type="hidden" name="csrf" value="{csrf}">
 <label for="ad">Dirección de AdGuard</label>
 <input id="ad" name="direccion" inputmode="url" autocapitalize="none" spellcheck="false" value="{e_(adguard[0] or DIRECCION_ADGUARD)}" autocomplete="off">
@@ -191,7 +196,7 @@ def dibujar(e: dict, *, zona, direccion: str | None, clave: str, hogar: int | No
 <section><div class="titulo"><h2>Home Assistant</h2><span class="estado {color}">{corto}</span></div>
 <p class="suave">De aquí sale lo que pasa en casa. Solo lee y manda avisos: nunca enciende ni apaga nada.</p>{casa}</section>
 <section><div class="titulo"><h2>AdGuard</h2><span class="estado {red_color}">{red_corto}</span></div>
-<p class="suave">Para ver con quién habla cada aparato de la red. Solo mira los que elijas en Hogar, y solo bloquea lo que confirmes allí.</p>{red_casa}</section>
+<p class="suave">Para ver con quién habla cada aparato de la red. Solo mira los que elijas en Hogar, y solo bloquea lo que confirmes allí.</p>{red_fallos}{red_casa}</section>
 <section><div class="titulo"><h2>App Hogar</h2><span class="estado {hogar_color}">{hogar_corto}</span></div>
 <p class="suave">{e_(hogar_texto)}</p>
 <details><summary>Ver la clave para Hogar</summary>

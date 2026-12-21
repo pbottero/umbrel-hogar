@@ -36,6 +36,7 @@ class AdGuardFalso(ThreadingHTTPServer):
         self.generales = ["tiktok"]
         self.filtros = [{"id": 1, "name": "AdGuard DNS filter"}, {"id": 7, "name": "HaGeZi's Threat Intelligence Feeds"}]
         self.se_pierde = False
+        self.rotas = set()   # IP cuyo registro da siempre error
 
     def consulta(self, ip, nombre, ms, motivo="NotFilteredNotFound", lista=None, extra_ns=0):
         self.consultas.append((ms * 1_000_000 + extra_ns, {
@@ -82,6 +83,8 @@ class _Manejador(BaseHTTPRequestHandler):
             self._json(200, {"ids": s.generales, "schedule": {}})
         elif ruta == "/querylog":
             busca, limite = q["search"][0], int(q["limit"][0])
+            if busca.strip('"') in s.rotas:
+                return self._json(500, {})
             antes = q.get("older_than", [None])[0]
             # Como el de verdad, la búsqueda mira también el nombre preguntado.
             filas = sorted((f for f in s.consultas if busca.strip('"') in (f[1]["client"], f[1]["question"]["name"])),
