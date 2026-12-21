@@ -98,7 +98,7 @@ class Panel:
             return Respuesta(200, self._pagina(p, consulta.get("m")).encode(), CABECERAS)
         if p.ruta == "/icono.png" and p.metodo == "GET":
             return Respuesta(200, ICONO, {**CABECERAS, "Content-Type": "image/png"})
-        if p.ruta in ("/guardar", "/quitar", "/clave"):
+        if p.ruta in ("/guardar", "/quitar", "/clave", "/adguard", "/adguard-quitar"):
             if p.metodo != "POST":
                 return _texto(405)
             try:
@@ -111,6 +111,17 @@ class Panel:
             if p.ruta == "/quitar":
                 self.m.config_ha.quitar()
                 return _volver("quitado")
+            if p.ruta == "/adguard-quitar":
+                self.m.config_adguard.quitar()
+                return _volver("adguard-quitado")
+            if p.ruta == "/adguard":
+                try:
+                    self.m.config_adguard.guardar(campos.get("direccion", "").strip(), campos.get("usuario", "").strip(),
+                                                  campos.get("contrasena", ""))
+                except Invalido:
+                    return _volver("adguard-mal")
+                self.m.vigia.estado = "conectando"
+                return _volver("adguard")
             if p.ruta == "/clave":
                 self.m.clave_api.cambiar()
                 return _volver("clave")
@@ -127,7 +138,8 @@ class Panel:
             self.m.estado(), zona=self.m.zona(), direccion=guardada[0] if guardada else None,
             clave=self.m.clave_api.actual(), hogar=self.m.base.ajuste("hogar_visto"),
             puerto=int(self.m.ajustes.puerto_api), csrf=self._token(int(time.time() // 3600)),
-            equipo=p.cabeceras.get("host", ""), mensaje=mensaje)
+            equipo=p.cabeceras.get("host", ""), mensaje=mensaje,
+            adguard=(self.m.config_adguard.leer() or (None, None))[:2], red=self.m.vigia.estado)
 
 
 def _texto(codigo: int) -> Respuesta:

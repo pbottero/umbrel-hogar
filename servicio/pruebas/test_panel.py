@@ -53,6 +53,17 @@ class Panel(ConServicio):
         self.assertIn("Inteligencia artificial", html)
         self.assertRegex(html, r"Ocupan</dt><dd>[\d,.]+ (KB|MB|GB) · quedan libres [\d,.]+ (KB|MB|GB)")
 
+    def test_adguard_se_guarda_y_no_se_enseña(self):
+        campos = {"csrf": self.csrf(), "direccion": "http://192.168.1.10:8095", "usuario": "ana", "contrasena": "clave-inventada"}
+        self.assertEqual(self.pedir("POST", "/adguard", {**campos, "csrf": "0" * 64})[0], 403)
+        self.assertEqual(self.pedir("POST", "/adguard", {**campos, "direccion": "http://8.8.8.8"})[1]["Location"], "/?m=adguard-mal")
+        self.assertEqual(self.pedir("POST", "/adguard", campos)[1]["Location"], "/?m=adguard")
+        html = self.pedir("GET", "/?m=adguard")[2]
+        self.assertIn("Ya guardada", html)
+        self.assertNotIn("clave-inventada", html)
+        self.pedir("POST", "/adguard-quitar", {"csrf": self.csrf()})
+        self.assertIsNone(self.memoria.config_adguard.leer())
+
     def test_guardar_y_no_enseñar_el_token(self):
         csrf = self.csrf()
         codigo, h, _ = self.pedir("POST", "/guardar", {"csrf": csrf, "direccion": "http://192.168.1.10:8123",

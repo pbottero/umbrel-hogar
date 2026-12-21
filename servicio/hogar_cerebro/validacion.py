@@ -297,6 +297,39 @@ def borrado(v) -> tuple[str, object]:
     return k, clave(v["persona"], "persona", obligatorio=True)
 
 
+def red_aparatos(v) -> list[dict]:
+    from . import vigia
+    lista = objeto(v, "aparatos", True).get("aparatos")
+    if not isinstance(lista, list) or len(lista) > 200:
+        raise Invalido("aparatos no válidos")
+    fuera = []
+    for x in lista:
+        x = objeto(x, "aparato", True)
+        if x.get("tipo") not in vigia.TIPOS or not isinstance(x.get("vigilado"), bool) or not isinstance(x.get("protegido"), bool):
+            raise Invalido("aparato no válido")
+        fuera.append({"id": vigia.id_valido(x.get("id")), "tipo": x["tipo"], "vigilado": x["vigilado"], "protegido": x["protegido"]})
+    return fuera
+
+
+def red_bloqueo(v) -> tuple[str, str | None, str | None, bool]:
+    """Aparato, dominio o servicio (uno solo) y si se pone o se quita. Exige que la app haya preguntado."""
+    from . import vigia
+    from .empresas import principal
+    from .ha import host_valido
+    v = objeto(v, "bloqueo", True)
+    if v.get("confirmado") is not True:
+        raise Invalido("falta confirmar")
+    dominio, servicio, poner = v.get("dominio"), v.get("servicio"), v.get("bloquear")
+    if not isinstance(poner, bool) or (dominio is None) == (servicio is None):
+        raise Invalido("bloqueo no válido")
+    if dominio is not None:
+        if not isinstance(dominio, str) or dominio != dominio.lower() or not host_valido(dominio) or principal(dominio) is None:
+            raise Invalido("dominio no válido")
+    elif not isinstance(servicio, str) or not re.fullmatch(r"[a-z0-9_-]{1,60}", servicio):
+        raise Invalido("servicio no válido")
+    return vigia.id_valido(v.get("aparato")), dominio, servicio, poner
+
+
 def leer_json(cuerpo: bytes):
     """JSON estricto: UTF-8, sin NaN ni Infinity y sin anidar sin fin."""
     def rechazar(_):

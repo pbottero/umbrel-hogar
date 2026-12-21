@@ -47,7 +47,13 @@ MENSAJES = {"ok": ("Guardado.", False), "quitado": ("Conexión quitada.", False)
             "clave": ("Clave cambiada. La anterior ya no vale: pega la nueva en Hogar en cada aparato.", False),
             "token": ("Falta el token: con una dirección nueva hay que volver a ponerlo.", True),
             "direccion": ("La dirección no vale. Usa la de la red de casa, por ejemplo http://host.docker.internal:8123.", True),
+            "adguard": ("AdGuard guardado. Ahora elige en Hogar, en Red, qué aparatos mirar.", False),
+            "adguard-quitado": ("AdGuard quitado. Los bloqueos que hubiera puestos siguen en AdGuard.", False),
+            "adguard-mal": ("Revisa la dirección, el usuario y la contraseña de AdGuard.", True),
             "invalido": ("Revisa los datos.", True)}
+DIRECCION_ADGUARD = "http://host.docker.internal:8095"
+RED = {"conectado": ("bien", "Conectado"), "conectando": ("ojo", "Conectando…"), "sin conexion": ("mal", "Sin conexión"),
+       "sin permiso": ("mal", "Contraseña no válida"), "falta": ("ojo", "Sin conectar")}
 DIRECCION = "http://host.docker.internal:8123"
 MODELO = {"apagado": "Apagado", "descargando": "Descargando", "listo": "Listo",
           "sin memoria": "En espera (poca memoria libre)", "error": "Error al preparar"}
@@ -109,7 +115,7 @@ def _boton(ruta: str, csrf: str, texto: str) -> str:
 
 
 def dibujar(e: dict, *, zona, direccion: str | None, clave: str, hogar: int | None, puerto: int, csrf: str,
-            equipo: str, mensaje: str | None) -> str:
+            equipo: str, mensaje: str | None, adguard: tuple = (None, None), red: str = "falta") -> str:
     e_ = html.escape
     ahora = datetime.fromtimestamp(tiempo.ahora_ms() / 1000, tz=zona)
     estado = e["ha"]["estado"]
@@ -145,6 +151,27 @@ def dibujar(e: dict, *, zona, direccion: str | None, clave: str, hogar: int | No
 {_boton("/quitar", csrf, "Quitar conexión")}</details>"""
     else:
         casa = pasos + formulario
+    if adguard[0] is None:
+        red = "falta"
+    elif red == "falta":
+        red = "conectando"
+    red_color, red_corto = RED.get(red, RED["conectando"])
+    formulario_red = f"""<form method="post" action="/adguard"><input type="hidden" name="csrf" value="{csrf}">
+<label for="ad">Dirección de AdGuard</label>
+<input id="ad" name="direccion" inputmode="url" autocapitalize="none" spellcheck="false" value="{e_(adguard[0] or DIRECCION_ADGUARD)}" autocomplete="off">
+<small>Si AdGuard está en este mismo Umbrel, déjala como está.</small>
+<label for="au">Usuario de AdGuard</label>
+<input id="au" name="usuario" autocapitalize="none" spellcheck="false" value="{e_(adguard[1] or "")}" autocomplete="off">
+<label for="ac">Contraseña de AdGuard</label>
+<input id="ac" name="contrasena" type="password" autocomplete="off" placeholder="{"Ya guardada" if adguard[0] else ""}">
+<small>Se guarda solo en este Umbrel. AdGuard no tiene claves limitadas: con esta se puede cambiar todo en él.</small>
+<button>{"Guardar" if adguard[0] else "Conectar"}</button></form>"""
+    if adguard[0]:
+        red_casa = f"""<details{" open" if red == "sin permiso" else ""}><summary>Cambiar la conexión</summary>{formulario_red}</details>
+<details><summary>Quitar la conexión</summary><p>Dejará de mirar los aparatos. Los bloqueos ya puestos siguen en AdGuard.</p>
+{_boton("/adguard-quitar", csrf, "Quitar AdGuard")}</details>"""
+    else:
+        red_casa = f"<details><summary>Conectar</summary>{formulario_red}</details>"
     if hogar:
         hogar_color, hogar_corto = "bien", "Conectada"
         hogar_texto = f"Última vez que habló con esta página: {_cuando(hogar, zona, ahora)}."
@@ -163,6 +190,8 @@ def dibujar(e: dict, *, zona, direccion: str | None, clave: str, hogar: int | No
 <section><h2 class="{color}">{titular}</h2><p>{explicacion}</p>{cifras}</section>
 <section><div class="titulo"><h2>Home Assistant</h2><span class="estado {color}">{corto}</span></div>
 <p class="suave">De aquí sale lo que pasa en casa. Solo lee y manda avisos: nunca enciende ni apaga nada.</p>{casa}</section>
+<section><div class="titulo"><h2>AdGuard</h2><span class="estado {red_color}">{red_corto}</span></div>
+<p class="suave">Para ver con quién habla cada aparato de la red. Solo mira los que elijas en Hogar, y solo bloquea lo que confirmes allí.</p>{red_casa}</section>
 <section><div class="titulo"><h2>App Hogar</h2><span class="estado {hogar_color}">{hogar_corto}</span></div>
 <p class="suave">{e_(hogar_texto)}</p>
 <details><summary>Ver la clave para Hogar</summary>

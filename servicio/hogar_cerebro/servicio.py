@@ -7,7 +7,8 @@ import time
 from collections import Counter
 
 from . import almacen, base as base_, claves, config, firma, gestor as gestor_, modelo as modelo_
-from . import preferencias, resumen, tiempo, tls
+from . import preferencias, resumen, tiempo, tls, vigia as vigia_
+from .adguard import ConfiguracionAdGuard
 from .ha import Configuracion, Conector
 from .red import grupo_ip
 from .validacion import Invalido, registro as validar_registro, medida as validar_medida
@@ -29,6 +30,8 @@ class Memoria:
         if not ajustes.modelo:
             modelo_.quitar(ajustes.carpeta_modelo)
         self.gestor = gestor_.Gestor(self)
+        self.config_adguard = ConfiguracionAdGuard(ajustes.datos)
+        self.vigia = vigia_.Vigia(self, self.config_adguard)
         self._conectado_desde: int | None = None
         self._cache_resumen: dict = {}
         self._cache_estado = (float("-inf"), {})
@@ -171,7 +174,8 @@ class Memoria:
             self.base.vaciar_wal()
             self.base.borrar_copias(self.ajustes.carpeta_copias)
             if tipo == "todo":
-                self.base.poner_ajuste("copia", None)
+                for clave in ("copia", "red_confirmado", "red_desde", "red_resumen"):
+                    self.base.poner_ajuste(clave, None)
         if tipo != "todo":  # con «todo» no queda nada que copiar
             threading.Thread(target=self._copiar, daemon=True, name="copia").start()
         return {"borrados": n}
@@ -226,6 +230,7 @@ class Memoria:
             c.execute("""UPDATE registros SET datos = json_remove(datos, '$.texto') WHERE grupo = 'voz'
                          AND hora < ? AND json_extract(datos, '$.texto') IS NOT NULL""", (ahora - 90 * tiempo.DIA_MS,))
             c.execute("DELETE FROM nonces WHERE caduca < ?", (ahora,))
+        self.vigia.noche()
         self._copiar()
         self.gestor.noche()
         self._agrupar_voz()

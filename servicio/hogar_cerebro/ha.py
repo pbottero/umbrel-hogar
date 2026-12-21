@@ -266,6 +266,23 @@ class ClienteHA:
         finally:
             con.close()
 
+    def equipos(self) -> dict[str, dict]:
+        """MAC → IP y si está conectado, de los equipos que ve el router. Nada más de ellos."""
+        con, r = self._pedir("GET", "/api/states")
+        fuera = {}
+        try:
+            for e in elementos_json(r.read, MAX_ESTADOS, MAX_ELEMENTO):
+                if not isinstance(e, dict) or not str(e.get("entity_id", "")).startswith("device_tracker."):
+                    continue
+                a = e.get("attributes") or {}
+                mac = re.sub("[^0-9a-f]", "", str(a.get("mac") or a.get("mac_address") or "").lower())
+                ip = str(a.get("ip") or a.get("ip_address") or "")
+                if len(mac) == 12 and ip_permitida(ip):
+                    fuera[mac] = {"ip": ip, "conectado": e.get("state") == "home"}
+        finally:
+            con.close()
+        return fuera
+
     def zona(self) -> str | None:
         d = self.json("/api/config")
         return d.get("time_zone") if isinstance(d, dict) else None  # solo la zona: nada de coordenadas
@@ -477,11 +494,15 @@ class Conector(threading.Thread):
             self.memoria.ingresar_ha(lotes)
         return len(lotes)
 
+    def equipos(self) -> dict[str, dict]:
+        cliente = self.cliente()
+        return cliente.equipos() if cliente else {}
+
     def avisar(self, datos: dict) -> bool:
         cliente = self.cliente()
         if cliente is None or self.estado != "conectado":
             return False
-        limpio = {"categoria": "ideas", "clave": texto_aviso(datos["clave"], 80),
+        limpio = {"categoria": "alarma" if datos.get("categoria") == "alarma" else "ideas", "clave": texto_aviso(datos["clave"], 80),
                   "titulo": texto_aviso(datos["titulo"], 80), "cuerpo": texto_aviso(datos["cuerpo"], 200),
                   "urgente": 1 if datos.get("urgente") else 0}
         try:
