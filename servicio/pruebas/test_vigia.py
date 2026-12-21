@@ -127,6 +127,42 @@ class Leer(ConAdGuard):
         with self.memoria.base.leer() as c:
             self.assertEqual(c.execute("SELECT COUNT(*) FROM red_horas").fetchone()[0], 0)
 
+    def consultas(self, cual):
+        return self.v.ficha(cual, 7, AHORA)["consultas"]
+
+    def pedidas(self, ip):
+        return len([p for p in self.ad.peticiones if f"%22{ip}%22" in p])
+
+    def test_uno_que_falla_siempre_no_para_a_los_demas(self):
+        self.ad.rotas = {"192.168.50.12"}   # el robot, en medio
+        self.casa(CAMARA, ROBOT, TELE)
+        self.assertEqual([a["id"] for a in self.v._vigilados()].index(ROBOT), 1)
+        self.assertEqual(self.v.estado, "conectado")
+        self.assertGreater(self.consultas(CAMARA), 0)
+        self.assertGreater(self.consultas(TELE), 0)
+        self.assertEqual(self.consultas(ROBOT), 0)
+        self.assertEqual(self.v.sin_leer(), ["Robot"])
+        self.assertEqual({a["id"]: a["estado"] for a in self.v.lista(AHORA)["aparatos"]}[ROBOT], "no se lee")
+        # Vueltas cada 5 minutos durante un día: los demás se leen siempre; él, a los 5, 10, 20, 40… minutos y luego cada 6 horas.
+        robot, tele = self.pedidas("192.168.50.12"), self.pedidas("192.168.50.11")
+        for i in range(1, 289):
+            self.v.vuelta(AHORA + i * 300_000)
+        self.assertEqual(self.pedidas("192.168.50.12") - robot, 9)
+        self.assertEqual(self.pedidas("192.168.50.11") - tele, 288)
+        # Cuando vuelve, se lee entero lo que faltaba y deja de salir.
+        self.ad.rotas = set()
+        self.v.vuelta(AHORA + DIA + 6 * HORA)
+        self.assertGreater(self.consultas(ROBOT), 0)
+        self.assertEqual(self.v.sin_leer(), [])
+
+    def test_si_deja_de_mirarse_ya_no_falla(self):
+        self.ad.rotas = {"192.168.50.12"}
+        self.casa(ROBOT, TELE)
+        self.elegir(TELE)
+        self.assertEqual(self.v.sin_leer(), [])
+        self.v.vuelta(AHORA)
+        self.assertEqual(self.v._fallos, {})
+
     def test_contrasena_mala_no_insiste(self):
         self.v._cliente_fijo = ClienteAdGuard(f"http://127.0.0.1:{self.ad.server_address[1]}", USUARIO, "otra")
         with self.assertRaises(SinPermiso):
@@ -147,7 +183,7 @@ class Avisar(ConAdGuard):
         self.assertEqual(self.aviso("nuevo"), [(CAMARA, "ejemplo-raro.com")])
         self.assertEqual(self.aviso("mucho") + self.aviso("poco"), [])
         # La amenaza, al móvil ya; lo demás, la primera semana solo en la app.
-        self.assertEqual([a["titulo"] for a in self.avisos], ["Robot: destino peligroso"])
+        self.assertEqual([(a["titulo"], a["categoria"]) for a in self.avisos], [("Robot: destino peligroso", "red")])
         self.v.vuelta(AHORA + 1000)
         self.assertEqual(len(self.avisos), 1)
 
@@ -156,7 +192,7 @@ class Avisar(ConAdGuard):
         self.memoria.base.poner_ajuste("red_desde", AHORA - 8 * DIA)
         self.v.vuelta(AHORA)
         self.v.vuelta(AHORA + 60_000)
-        self.assertEqual([a["cuerpo"] for a in self.avisos], ["Cámara de la entrada: destino nuevo"])
+        self.assertEqual([(a["cuerpo"], a["categoria"]) for a in self.avisos], [("Cámara de la entrada: destino nuevo", "red")])
 
     def test_de_noche_no_hay_resumen(self):
         self.casa(CAMARA)
@@ -222,6 +258,16 @@ class Avisar(ConAdGuard):
                 c.execute("INSERT OR IGNORE INTO red_presencia VALUES(?, ?)", (CAMARA, AHORA - h * HORA))
         self.v.vuelta(AHORA)
         self.assertEqual(self.aviso("poco"), [(CAMARA, None)])
+
+    def test_no_poder_leerlo_no_es_que_calle(self):
+        self.aparato(range(1, 14))
+        self.v.vuelta(AHORA)
+        self.ad.rotas = {"192.168.50.13"}
+        with self.memoria.base.escribir() as c:
+            for h in range(24):
+                c.execute("INSERT OR IGNORE INTO red_presencia VALUES(?, ?)", (CAMARA, AHORA - h * HORA))
+        self.v.vuelta(AHORA)
+        self.assertEqual(self.aviso("poco"), [])
 
     def test_si_callan_todos_no_es_culpa_suya(self):
         self.casa(ROBOT, CAMARA, HUE)
@@ -330,6 +376,38 @@ class Piezas(ConAdGuard):
         for nombre, tipo in (("Umbrel", "servidor"), ("iPad de la pared", "tableta"), ("MacBook", "ordenador"), ("SwitchBot Hub", "puente"),
                              ("Apple TV", "tele"), ("Conchita", "robot"), ("Cosa", "otro"), ("Nintendo Switch", "consola")):
             self.assertEqual(vigia.proponer_tipo(nombre), tipo, nombre)
+
+    def nace(self, nombre):
+        """Tipo, protegido y propuesto con los que aparece por primera vez un equipo con ese nombre."""
+        self.ad.clientes = [ficha(nombre, "192.168.50.40", "02:00:00:00:00:40")]
+        self.v.vuelta(AHORA)
+        a = self.v.lista(AHORA)["aparatos"][0]
+        self.ad.clientes = []
+        self.v.vuelta(AHORA)
+        return a["tipo"], a["protegido"], a["propuesto"]
+
+    def test_la_pasarela_de_la_caldera_no_es_el_router(self):
+        self.assertEqual(self.nace("Vaillant (pasarela)"), ("clima", True, True))
+        self.assertEqual(self.nace("Pasarela del jardín"), ("puente", True, True))
+        self.assertEqual(self.nace("Router del salón"), ("router", True, False))
+
+    def test_lo_que_no_se_sabe_que_es_nace_protegido(self):
+        for nombre in ("Biblioteca", "Buhardilla 2", "Terraza (Marca)"):   # altavoces con el nombre del cuarto
+            self.assertEqual(self.nace(nombre), ("otro", True, False), nombre)
+        self.assertEqual(self.nace("Enchufe de la terraza"), ("enchufe", False, True))
+
+    def test_gw_con_numero_es_un_puente(self):
+        for nombre in ("Marca (gw2)", "gw-3", "GW 1"):
+            self.assertEqual(self.nace(nombre), ("puente", True, True), nombre)
+        self.assertEqual(self.nace("Gwen"), ("otro", True, False))
+
+    def test_lo_desconocido_se_puede_desproteger_en_casa(self):
+        self.ad.clientes = [ficha("Biblioteca", "192.168.50.40", "02:00:00:00:00:40")]
+        self.v.vuelta(AHORA)
+        self.v.configurar([{"id": "020000000040", "tipo": "enchufe", "vigilado": True, "protegido": False}])
+        self.v.vuelta(AHORA)
+        a = self.v.lista(AHORA)["aparatos"][0]
+        self.assertEqual((a["tipo"], a["protegido"]), ("enchufe", False))
 
     def test_equipos_del_router(self):
         ha = HaFalso()
