@@ -47,6 +47,7 @@ class HaFalso(ThreadingHTTPServer):
     def __init__(self, direccion=("127.0.0.1", 0), token=TOKEN):
         super().__init__(direccion, _Manejador)
         self.token, self.vistos, self.avisos = token, [], []
+        self.programa = None        # lo que contesta el programa que manda los avisos
         self.eventos: queue.Queue = queue.Queue()
         self.redirigir = False
         self.historial: dict = {}  # entidad -> [(iso, estado)]
@@ -151,9 +152,10 @@ class _Manejador(BaseHTTPRequestHandler):
             return
         n = int(self.headers.get("Content-Length", "0"))
         cuerpo = self.rfile.read(n)
-        if self.path == "/api/services/shell_command/hogar_enviar":
+        if self.path == "/api/services/shell_command/hogar_enviar?return_response":
             self.server.avisos.append(json.loads(cuerpo))
-            return self._json(200, [])
+            dicho = self.server.programa
+            return self._json(200, [] if dicho is None else {"changed_states": [], "service_response": dicho})
         self._json(400, {"message": "Service not found"})
 
 

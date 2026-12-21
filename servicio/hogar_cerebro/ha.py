@@ -22,7 +22,7 @@ from urllib.parse import quote, urlsplit
 from . import casa_ha, tiempo
 from .validacion import Invalido
 
-RUTA_AVISO = "/api/services/shell_command/hogar_enviar"
+RUTA_AVISO = "/api/services/shell_command/hogar_enviar?return_response"
 _LECTURAS = re.compile(r"^/api/(states|config|stream\?restrict=[a-z_,]{1,120}|"
                        r"history/period/[0-9A-Za-z:.%-]{10,40}\?[A-Za-z0-9_.,=&%:-]{1,4000})$")
 _CGNAT = ipaddress.ip_network("100.64.0.0/10")
@@ -316,10 +316,23 @@ class ClienteHA:
         finally:
             con.close()
 
-    def avisar(self, datos: dict) -> None:
+    def avisar(self, datos: dict) -> str:
+        """Qué ha sido del aviso: «entregado» (Apple lo tiene para todos), «sin_confirmar» (no lo dice, o falló alguno)
+        o «» si no ha salido. Que Home Assistant conteste no basta: contesta igual cuando el programa falla."""
         con, r = self._pedir("POST", RUTA_AVISO, json.dumps(datos, ensure_ascii=False).encode())
-        r.read(65536)
-        con.close()
+        try:
+            cuerpo = r.read(65536)
+        finally:
+            con.close()
+        try:
+            dicho = json.loads(cuerpo)["service_response"]
+            salida, errores, codigo = str(dicho.get("stdout") or ""), dicho.get("stderr"), dicho.get("returncode")
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return "sin_confirmar"
+        lista = next((l for l in salida.splitlines() if l.startswith("enviados:")), None)
+        if lista is not None and lista[len("enviados:"):].split():
+            return "sin_confirmar" if errores else "entregado"
+        return "" if codigo not in (0, None) or errores else "sin_confirmar"
 
 
 _PERMITIDOS_AVISO = re.compile(r"[^0-9A-Za-zÁÉÍÓÚÜÑáéíóúüñ¿?¡!.,:;()%°º/ +-]")
@@ -370,16 +383,18 @@ class Conector(threading.Thread):
             if self.config.cambio.wait(espera):
                 espera = 2
             else:
-                espera = min(espera * 2, 300)
+                # Con la alarma a su cargo no puede estar minutos sin escuchar.
+                espera = min(espera * 2, 10 if self.memoria.guardia.plano else 300)
 
     def _sesion(self, cliente: ClienteHA):
         zona = cliente.zona()
         if zona:
             self.memoria.zona_ha(zona)
-        estados = cliente.estados()
-        self._conocer(estados)
         flujo = cliente.flujo()
         next(flujo)  # primer «ping»: ya estamos dentro
+        # Primero se escucha y luego se pregunta: al revés, la alarma podría saltar en medio sin que nadie se entere.
+        estados = cliente.estados()
+        self._conocer(estados)
         self.estado = "conectado"
         desde = self.memoria.base.ajuste("ha_ultimo")
         threading.Thread(target=self._recuperar, args=(cliente, desde), daemon=True, name="ha-hueco").start()
@@ -401,6 +416,7 @@ class Conector(threading.Thread):
                 self._clases[e["entity_id"]] = e.get("attributes") or {}
 
     def _estado_inicial(self, estados: list) -> None:
+        self.memoria.guardia.inicial(estados)
         for e in estados:
             if isinstance(e, dict) and isinstance(e.get("entity_id"), str):
                 self._previos[e["entity_id"]] = casa_ha.valor(e)
@@ -415,7 +431,15 @@ class Conector(threading.Thread):
         elif tipo == "script_started":
             self.contextos.apuntar(contexto.get("id"), "rutina", datos.get("name"))
         elif tipo == "state_changed" and isinstance(datos.get("new_state"), dict):
+            self._guardia(datos["new_state"])
             self.procesar(datos["new_state"], datos.get("old_state"), contexto)
+
+    def _guardia(self, nuevo: dict) -> None:
+        """Lo primero, y sin que un fallo suyo corte el flujo."""
+        try:
+            self.memoria.guardia.ver(nuevo)
+        except Exception as e:
+            print(f"guardia: error interno ({type(e).__name__})", flush=True)
 
     def procesar(self, nuevo: dict, viejo: dict | None, contexto: dict | None) -> None:
         entidad = nuevo.get("entity_id")
@@ -498,15 +522,16 @@ class Conector(threading.Thread):
         cliente = self.cliente()
         return cliente.equipos() if cliente else {}
 
-    def avisar(self, datos: dict) -> bool:
+    def avisar(self, datos: dict) -> str:
         cliente = self.cliente()
-        if cliente is None or self.estado != "conectado":
-            return False
-        limpio = {"categoria": datos["categoria"] if datos.get("categoria") in ("alarma", "red") else "ideas", "clave": texto_aviso(datos["clave"], 80),
-                  "titulo": texto_aviso(datos["titulo"], 80), "cuerpo": texto_aviso(datos["cuerpo"], 200),
+        # Lo urgente se intenta aunque se haya cortado el flujo.
+        if cliente is None or self.estado != "conectado" and not datos.get("urgente"):
+            return ""
+        limpio = {"categoria": datos["categoria"] if datos.get("categoria") in ("alarma", "seguridad", "red") else "ideas",
+                  "clave": texto_aviso(datos["clave"], 80),
+                  "titulo": texto_aviso(datos["titulo"], 80), "cuerpo": texto_aviso(datos["cuerpo"], 400),
                   "urgente": 1 if datos.get("urgente") else 0}
         try:
-            cliente.avisar(limpio)
-            return True
+            return cliente.avisar(limpio)
         except Exception:
-            return False
+            return ""

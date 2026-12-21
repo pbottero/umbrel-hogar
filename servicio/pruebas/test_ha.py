@@ -274,11 +274,50 @@ class ConHomeAssistantFalso(ConServicio):
         self.assertEqual(self.ha.avisos, [{"categoria": "ideas", "clave": "sugerencia:1", "titulo": "¿Apago todo?",
                                            "cuerpo": "x", "urgente": 0}])
 
+    def test_aviso_que_no_llega(self):
+        """Home Assistant contesta bien aunque el programa falle: hay que mirar lo que dice."""
+        self.conectar()
+        a = {"clave": "alarma:triggered", "titulo": "T", "cuerpo": "C", "categoria": "alarma", "urgente": True}
+        for programa, dicho in [({"stdout": "enviados: iPhone-1 iPad-2", "stderr": "", "returncode": 0}, "entregado"),
+                                ({"stdout": "enviados: iPhone-1", "stderr": "iPad-2: 500", "returncode": 0}, "sin_confirmar"),
+                                ({"stdout": "enviados:", "stderr": "iPhone-1: timed out", "returncode": 0}, ""),
+                                ({"stdout": "", "stderr": "falta apns.json", "returncode": 1}, ""),
+                                ({"stdout": "", "stderr": "", "returncode": 0}, "sin_confirmar"), (None, "sin_confirmar")]:
+            self.ha.programa = programa
+            self.assertEqual(self.memoria.avisar(a), dicho, programa)
+        self.assertEqual({(x["categoria"], x["urgente"]) for x in self.ha.avisos}, {("alarma", 1)})
+        with mock.patch.object(ha.ClienteHA, "_pedir", side_effect=ConnectionError):
+            self.assertEqual(self.memoria.avisar(a), "")
+
+    def test_escucha_antes_de_preguntar(self):
+        """Lo que pase entre una cosa y la otra tiene que llegar por el flujo: podría ser la alarma."""
+        self.conectar()
+        rutas = [str(v) for v in self.ha.vistos]
+        primera = lambda que: next(i for i, r in enumerate(rutas) if que in r)
+        self.assertLess(primera("/api/stream"), primera("/api/states"))
+
+    def test_con_la_alarma_a_su_cargo_vuelve_enseguida(self):
+        c = self.memoria.conector
+        for plano, tope in ((None, 300), ({"alarma": "input_boolean.alarma"}, 10)):
+            esperas = []
+
+            def esperar(s):
+                esperas.append(s)
+                if len(esperas) == 9:
+                    c.parar.set()
+                return False
+            c.parar.clear()
+            with (mock.patch.object(c, "cliente", return_value=object()), mock.patch.object(c, "_sesion", side_effect=ConnectionError),
+                  mock.patch.object(self.memoria.guardia, "plano", plano), mock.patch.object(c.config, "cambio") as cambio):
+                cambio.wait = esperar
+                c.run()
+            self.assertEqual(max(esperas), tope)
+
     def test_aviso_de_la_red_llega_con_su_categoria(self):
         self.conectar()
-        for categoria in ("red", "alarma", "inventada"):
+        for categoria in ("red", "alarma", "seguridad", "inventada"):
             self.assertTrue(self.memoria.conector.avisar({"categoria": categoria, "clave": "x", "titulo": "x", "cuerpo": "x"}))
-        self.assertEqual([a["categoria"] for a in self.ha.avisos], ["red", "alarma", "ideas"])
+        self.assertEqual([a["categoria"] for a in self.ha.avisos], ["red", "alarma", "seguridad", "ideas"])
 
     def test_sensor_callado(self):
         self.conectar()

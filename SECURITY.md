@@ -47,6 +47,8 @@ pestaña Security de este repositorio (aviso privado de GitHub).
   `/v1/estado` dicen cuánto ocupan los datos y cuánto espacio queda.
 - **Borrar** una persona, un aparato o un día lo quita de la base y de las copias propias del servicio. Las copias
   de seguridad que haga Umbrel por su cuenta no se tocan.
+- **Borrar todo** quita también los recorridos de la alarma. El plano se conserva para que la vigilancia siga; se borra
+  aparte, desde Hogar (Ajustes → Avisos → Vigilancia del Umbrel), y entonces deja de vigilar.
 
 ## Publicar
 
