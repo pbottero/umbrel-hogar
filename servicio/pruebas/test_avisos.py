@@ -150,6 +150,14 @@ class Envio(ConApple):
         self.assertEqual(len(self.apple.vistos), 4)
         self.assertEqual(self.memoria.avisos._turnos, {})
 
+    def test_al_repetir_solo_se_intenta_con_el_que_fallo(self):
+        self.apuntar(ficha(1), ficha(2))
+        self.apple.respuestas = {f"{1:064x}": [(400, "BadPath"), (200, "")]}
+        self.assertEqual(self.enviar(humo())[1]["fallidos"], ["iPhone-000001"])
+        r = self.enviar(humo())[1]
+        self.assertEqual((sorted(r["enviados"]), r["fallidos"]), (["iPhone-000001", "iPhone-000002"], []))
+        self.assertEqual(sorted(v[0][-1] for v in self.apple.vistos), ["1", "1", "2"])
+
     def test_si_no_ha_llegado_se_puede_repetir(self):
         self.apuntar(ficha(1))
         self.apple.respuestas = {f"{1:064x}": [(400, "BadPath"), (200, "")]}

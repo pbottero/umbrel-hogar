@@ -32,7 +32,8 @@ CLAVE, AJUSTES = "AuthKey.p8", "apns.json"
 APARATOS, PARA_HA = "aparatos.json", "para-home-assistant.json"
 SERVIDORES = {"production": "https://api.push.apple.com", "sandbox": "https://api.sandbox.push.apple.com"}
 MAX_APARATOS = 30
-# El humo se pide a la vez aquí y por Home Assistant, que también pregunta aquí: el mismo aviso dos veces en este rato sale una.
+# El humo se pide a la vez aquí y por Home Assistant, que también pregunta aquí: el mismo aviso dos veces en este rato
+# suena una; la segunda vez solo se intenta con los que fallaron.
 REPETIDO_S = 20
 # Lo que cada uno puede quitarse en Hogar › Ajustes › Avisos. El mismo reparto que hace Home Assistant.
 ELEGIBLES = {"personas", "alarma", "puertas", "encendido", "ideas"}
@@ -244,7 +245,7 @@ class Avisos:
         os.chmod(self.carpeta, 0o700)
         self.zona, self.apple, self.nonces = zona, apple or Apple(self.carpeta), Nonces()
         self._cerrojo, self._turnos = threading.Lock(), {}
-        self._recientes: dict[tuple, tuple[float, dict]] = {}
+        self._recientes: dict[tuple, tuple[float, list[str]]] = {}
         self._aparatos = {n: a for n, a in _leer(self.carpeta / APARATOS).items() if self._bueno(n, a)}
         anterior = _leer(self.carpeta / PARA_HA)
         clave = anterior.get("clave")
@@ -303,12 +304,12 @@ class Avisos:
             try:
                 ahora = time.monotonic()
                 self._recientes = {k: v for k, v in self._recientes.items() if ahora - v[0] < REPETIDO_S}
-                if cual in self._recientes:
-                    return self._recientes[cual][1]
-                r = {**self._repartir(a), "apuntados": self.nombres()}
-                if r["enviados"] and not r["fallidos"]:
-                    self._recientes = {**self._recientes, cual: (time.monotonic(), r)}
-                return r
+                desde, ya = self._recientes.get(cual, (ahora, []))
+                r = self._repartir(a, ya)
+                r["enviados"] = [*ya, *r["enviados"]]
+                if r["enviados"]:
+                    self._recientes = {**self._recientes, cual: (desde, r["enviados"])}
+                return {**r, "apuntados": self.nombres()}
             finally:
                 turno[0].release()
         finally:
@@ -317,7 +318,7 @@ class Avisos:
                 if not turno[1]:
                     self._turnos.pop(cual, None)
 
-    def _repartir(self, a: dict) -> dict:
+    def _repartir(self, a: dict, ya: list[str]) -> dict:
         aparatos = dict(self._aparatos)
         if not aparatos or not self.apple.preparada():
             raise SinPreparar
@@ -326,7 +327,7 @@ class Avisos:
         tocan = []
         for nombre, d in aparatos.items():
             partes = d["avisos"].split(",")
-            if not le_toca(a["categoria"], a["urgente"], partes):
+            if nombre in ya or not le_toca(a["categoria"], a["urgente"], partes):
                 continue
             if a["categoria"] == "personas" and a["persona"] and f"yo={a['persona']}" in partes:
                 continue                                # tus propias llegadas no se avisan
