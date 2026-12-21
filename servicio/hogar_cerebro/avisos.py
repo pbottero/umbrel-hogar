@@ -32,6 +32,8 @@ CLAVE, AJUSTES = "AuthKey.p8", "apns.json"
 APARATOS, PARA_HA = "aparatos.json", "para-home-assistant.json"
 SERVIDORES = {"production": "https://api.push.apple.com", "sandbox": "https://api.sandbox.push.apple.com"}
 MAX_APARATOS = 30
+# El humo se pide a la vez aquí y por Home Assistant, que también pregunta aquí: el mismo aviso dos veces en este rato sale una.
+REPETIDO_S = 20
 # Lo que cada uno puede quitarse en Hogar › Ajustes › Avisos. El mismo reparto que hace Home Assistant.
 ELEGIBLES = {"personas", "alarma", "puertas", "encendido", "ideas"}
 _DISPOSITIVO = re.compile(r"[A-Za-z0-9-]{1,40}")
@@ -241,7 +243,8 @@ class Avisos:
         self.carpeta.mkdir(mode=0o700, exist_ok=True)
         os.chmod(self.carpeta, 0o700)
         self.zona, self.apple, self.nonces = zona, apple or Apple(self.carpeta), Nonces()
-        self._cerrojo = threading.Lock()
+        self._cerrojo, self._turnos = threading.Lock(), {}
+        self._recientes: dict[tuple, tuple[float, dict]] = {}
         self._aparatos = {n: a for n, a in _leer(self.carpeta / APARATOS).items() if self._bueno(n, a)}
         anterior = _leer(self.carpeta / PARA_HA)
         clave = anterior.get("clave")
@@ -288,7 +291,33 @@ class Avisos:
                 self._aparatos = nuevos
 
     def enviar(self, a: dict) -> dict:
-        """{"enviados": [a quién], "fallidos": [a quién no se ha podido]}. A quien no le toca no sale en ninguna."""
+        """{"enviados": [a quién], "fallidos": [a quién no se ha podido], "apuntados": [todos los que se conocen aquí]}.
+        A quien no le toca solo sale en la última: quien lo pide sabe así a quién no conocemos."""
+        cual = (a["categoria"], grupo(a["clave"]), a["titulo"], a["cuerpo"])
+        with self._cerrojo:
+            turno = self._turnos.setdefault(cual, [threading.Lock(), 0])
+            turno[1] += 1
+        try:
+            if not turno[0].acquire(timeout=6):
+                raise SinPreparar                       # el primero no acaba: que lo mande el otro lado
+            try:
+                ahora = time.monotonic()
+                self._recientes = {k: v for k, v in self._recientes.items() if ahora - v[0] < REPETIDO_S}
+                if cual in self._recientes:
+                    return self._recientes[cual][1]
+                r = {**self._repartir(a), "apuntados": self.nombres()}
+                if r["enviados"] and not r["fallidos"]:
+                    self._recientes = {**self._recientes, cual: (time.monotonic(), r)}
+                return r
+            finally:
+                turno[0].release()
+        finally:
+            with self._cerrojo:
+                turno[1] -= 1
+                if not turno[1]:
+                    self._turnos.pop(cual, None)
+
+    def _repartir(self, a: dict) -> dict:
         aparatos = dict(self._aparatos)
         if not aparatos or not self.apple.preparada():
             raise SinPreparar

@@ -123,7 +123,8 @@ class Envio(ConApple):
         self.apuntar(ficha(1), ficha(2), ficha(3))
         self.apple.respuestas = {f"{1:064x}": [(500, "InternalServerError")], f"{2:064x}": [(410, "Unregistered")]}
         codigo, r = self.enviar(humo())
-        self.assertEqual((codigo, r), (200, {"enviados": ["iPhone-000003"], "fallidos": ["iPhone-000001"]}))
+        self.assertEqual((codigo, r), (200, {"enviados": ["iPhone-000003"], "fallidos": ["iPhone-000001"],
+                                             "apuntados": ["iPhone-000001", "iPhone-000003"]}))
         self.assertEqual(self.memoria.avisos.nombres(), ["iPhone-000001", "iPhone-000003"])     # el que ya no existe se quita
         self.assertNotIn(f"{2:064x}", (self.memoria.avisos.carpeta / avisos.APARATOS).read_text())
 
@@ -136,7 +137,24 @@ class Envio(ConApple):
     def test_sin_red_no_dice_que_ha_llegado(self):
         self.apuntar(ficha(1))
         self.memoria.avisos.apple.servidores = {"production": "https://127.0.0.1:9"}
-        self.assertEqual(self.enviar(humo()), (200, {"enviados": [], "fallidos": ["iPhone-000001"]}))
+        self.assertEqual(self.enviar(humo()), (200, {"enviados": [], "fallidos": ["iPhone-000001"], "apuntados": ["iPhone-000001"]}))
+
+    def test_pedido_por_dos_sitios_a_la_vez_suena_una_vez(self):
+        self.apuntar(ficha(1), ficha(2))
+        salidas = []
+        hilos = [threading.Thread(target=lambda: salidas.append(self.enviar(humo()))) for _ in range(4)]
+        [h.start() for h in hilos], [h.join() for h in hilos]
+        self.assertEqual([sorted(r["enviados"]) for _, r in salidas], [["iPhone-000001", "iPhone-000002"]] * 4)
+        self.assertEqual(len(self.apple.vistos), 2)
+        self.enviar(humo(cuerpo="Detectado otra vez"))
+        self.assertEqual(len(self.apple.vistos), 4)
+        self.assertEqual(self.memoria.avisos._turnos, {})
+
+    def test_si_no_ha_llegado_se_puede_repetir(self):
+        self.apuntar(ficha(1))
+        self.apple.respuestas = {f"{1:064x}": [(400, "BadPath"), (200, "")]}
+        self.assertEqual(self.enviar(humo())[1]["enviados"], [])
+        self.assertEqual(self.enviar(humo())[1]["enviados"], ["iPhone-000001"])
 
     def test_no_espera_a_la_base(self):
         """Con la base ocupada por las estadísticas, el humo sale igual."""
@@ -209,7 +227,7 @@ class ElPropioCerebro(ConApple):
             self.assertTrue(self.memoria.avisar({"clave": "sugerencia:2", "titulo": "Idea", "cuerpo": "x"}))
             self.assertEqual((len(self.apple.vistos), por_ha.call_count), (1, 0))
             self.apple.respuestas = {f"{1:064x}": [(500, "")]}
-            self.assertTrue(self.memoria.avisar(seguridad))
+            self.assertTrue(self.memoria.avisar({**seguridad, "cuerpo": "Sigue"}))
             self.assertEqual(por_ha.call_count, 1)
 
 
