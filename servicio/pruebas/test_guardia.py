@@ -72,6 +72,14 @@ class ConMovimiento(Base):
     def test_como_se_dice_cada_sitio(self):
         self.assertEqual([guardia._en(s) for s in ("Cocina", "Baño de Ana", "Ana")], ["en la cocina", "en el baño de Ana", "en Ana"])
 
+    def test_lo_preguntado_no_pisa_lo_recien_oido(self):
+        """La respuesta puede llegar después de que salte la alarma y decir aún «off»."""
+        self.salta()
+        self.g.inicial([{"entity_id": "input_boolean.alarma", "state": "off"}], self.t + 100, pedido=self.t - 50)
+        self.assertIsNone(self.i["fin"])
+        self.g.inicial([{"entity_id": "input_boolean.alarma", "state": "off"}], self.t + 900, pedido=self.t + 500)
+        self.assertIsNotNone(self.i["fin"])
+
     def test_sin_alarma_no_cuenta_nada(self):
         self.pasa("binary_sensor.m1", "on")
         self.assertEqual(self.g.estado()["informes"], [])

@@ -250,7 +250,8 @@ class Guardia:
         try:
             cliente = self.m.conector.cliente()
             if cliente:
-                self.inicial(cliente.estados())
+                pedido = tiempo.ahora_ms()
+                self.inicial(cliente.estados(), pedido=pedido)
         except Exception as e:
             print(f"guardia: sin estados ({type(e).__name__})", flush=True)
 
@@ -260,12 +261,15 @@ class Guardia:
             self._cargar()
 
     # ------------------------------------------------ lo que llega de Home Assistant
-    def inicial(self, estados: list, ahora: int | None = None) -> None:
-        """Al conectar: se aprende cómo está todo, sin tomarlo por algo que acaba de pasar."""
+    def inicial(self, estados: list, ahora: int | None = None, pedido: int | None = None) -> None:
+        """Al conectar: se aprende cómo está todo, sin tomarlo por algo que acaba de pasar.
+        Lo que se haya oído después de pedirlo (`pedido`) es más nuevo y no se toca."""
         ahora = ahora or tiempo.ahora_ms()
         with self._cerrojo:
             for e in estados:
                 if isinstance(e, dict) and e.get("entity_id") in self._sigue:
+                    if pedido is not None and self._estados.get(e["entity_id"], {}).get("hora", 0) >= pedido:
+                        continue
                     self._apuntar(e, ahora)
             self._mirar_alarma(ahora)
 

@@ -289,6 +289,30 @@ class ConHomeAssistantFalso(ConServicio):
         with mock.patch.object(ha.ClienteHA, "_pedir", side_effect=ConnectionError):
             self.assertEqual(self.memoria.avisar(a), "")
 
+    def test_escucha_antes_de_preguntar(self):
+        """Lo que pase entre una cosa y la otra tiene que llegar por el flujo: podría ser la alarma."""
+        self.conectar()
+        rutas = [str(v) for v in self.ha.vistos]
+        primera = lambda que: next(i for i, r in enumerate(rutas) if que in r)
+        self.assertLess(primera("/api/stream"), primera("/api/states"))
+
+    def test_con_la_alarma_a_su_cargo_vuelve_enseguida(self):
+        c = self.memoria.conector
+        for plano, tope in ((None, 300), ({"alarma": "input_boolean.alarma"}, 10)):
+            esperas = []
+
+            def esperar(s):
+                esperas.append(s)
+                if len(esperas) == 9:
+                    c.parar.set()
+                return False
+            c.parar.clear()
+            with (mock.patch.object(c, "cliente", return_value=object()), mock.patch.object(c, "_sesion", side_effect=ConnectionError),
+                  mock.patch.object(self.memoria.guardia, "plano", plano), mock.patch.object(c.config, "cambio") as cambio):
+                cambio.wait = esperar
+                c.run()
+            self.assertEqual(max(esperas), tope)
+
     def test_sensor_callado(self):
         self.conectar()
         self.ha.emitir("state_changed", {"entity_id": "sensor.temperatura_salon",
