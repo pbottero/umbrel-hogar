@@ -37,9 +37,9 @@ _AMENAZAS = re.compile(r"threat|malware|phish|malicious|urlhaus|scam|botnet", re
 # Por el nombre se propone qué es; en casa se corrige. El orden importa: gana lo primero que encaje.
 _PISTAS = [
     ("servidor", r"umbrel|servidor|server|\bnas\b|synology|home ?assistant"),
-    ("router", r"router|archer|gateway|pasarela"),
+    ("router", r"router|archer"),
     ("tele", r"apple ?tv"),
-    ("puente", r"puente|bridge|\bhub\b|homepod|matter|thread|zigbee|\bhue\b"),
+    ("puente", r"puente|bridge|\bhub\b|homepod|matter|thread|zigbee|\bhue\b|\bgw[-_ ]?\d+\b"),
     ("tableta", r"ipad|tablet"),
     ("movil", r"iphone|m[oó]vil|phone|android|galaxy|pixel|watch|reloj"),
     ("ordenador", r"mac(book|mini| mini)?\b|imac|port[aá]til|laptop|\bpc\b|desktop|ordenador|windows|^xw|thinkpad"),
@@ -53,6 +53,8 @@ _PISTAS = [
     ("luz", r"luz|l[aá]mpara|bombilla|light|\bled\b|nanoleaf|yeelight"),
     ("enchufe", r"enchufe|plug|shelly|meross|interruptor|esp[-_]|tuya|rel[eé]"),
     ("electrodomestico", r"horno|lavadora|lavavajillas|nevera|frigor|secadora|cafetera|vitro|freidora"),
+    # Lo último: una pasarela puede ser de la caldera. El router se reconoce además por su dirección.
+    ("puente", r"gateway|pasarela"),
 ]
 _ETIQUETAS = {"device_tv": "tele", "device_camera": "camara", "device_phone": "movil", "device_pc": "ordenador",
               "device_laptop": "ordenador", "device_tablet": "tableta", "device_gameconsole": "consola",
@@ -60,7 +62,8 @@ _ETIQUETAS = {"device_tv": "tele", "device_camera": "camara", "device_phone": "m
 
 
 # Sostienen la domótica o son la pantalla de casa: se proponen como protegidos (en casa se puede cambiar).
-_PROTEGER = re.compile(r"puente|bridge|\bhub\b|homepod|apple ?tv|matter|thread|zigbee|\bhue\b|ipad|pared", re.I)
+# También nace protegido lo que no se sabe qué es: puede ser un altavoz central con el nombre de su cuarto.
+_PROTEGER = re.compile(r"puente|bridge|\bhub\b|homepod|apple ?tv|matter|thread|zigbee|\bhue\b|\bgw[-_ ]?\d+\b|gateway|pasarela|ipad|pared", re.I)
 
 
 class NoSePuede(Exception):
@@ -195,7 +198,7 @@ class Vigia(threading.Thread):
                 tipo = proponer_tipo(f["name"], f.get("tags"))
                 if ip and ip.endswith(".1"):
                     tipo = "router"
-                protegido = tipo in SIEMPRE_PROTEGIDOS | {"puente", "tableta"} or bool(_PROTEGER.search(f["name"]))
+                protegido = tipo in SIEMPRE_PROTEGIDOS | {"puente", "tableta", "otro"} or bool(_PROTEGER.search(f["name"]))
                 c.execute("""INSERT INTO red_aparatos(id, nombre, ip, tipo, vigilado, protegido) VALUES(?, ?, ?, ?, 0, ?)
                              ON CONFLICT(id) DO UPDATE SET nombre=excluded.nombre, ip=excluded.ip""",
                           (cual, f["name"][:120], ip, tipo, protegido))
@@ -332,7 +335,7 @@ class Vigia(threading.Thread):
                                       WHERE v.tipo='amenaza' AND v.estado='abierto' AND v.avisado IS NULL AND v.hora > ?""",
                                 ahora - tiempo.DIA_MS)
         for v in pendientes:
-            if self.m.avisar({"categoria": "alarma", "clave": f"red-{v['aparato']}-{v['dominio']}",
+            if self.m.avisar({"categoria": "red", "clave": f"red-{v['aparato']}-{v['dominio']}",
                               "titulo": f"{v['nombre']}: destino peligroso",
                               "cuerpo": f"Ha buscado {v['dominio']}, que está en la lista de amenazas. AdGuard lo ha bloqueado."}):
                 self._avisado([v["n"]], ahora)
@@ -358,7 +361,7 @@ class Vigia(threading.Thread):
             if frases[v["tipo"]] not in porque[v["nombre"]]:
                 porque[v["nombre"]].append(frases[v["tipo"]])
         cuerpo = ". ".join(f"{n}: {', '.join(p)}" for n, p in list(porque.items())[:4])
-        if self.m.avisar({"categoria": "alarma", "clave": "red-resumen", "titulo": "Algo distinto en la red", "cuerpo": cuerpo}):
+        if self.m.avisar({"categoria": "red", "clave": "red-resumen", "titulo": "Algo distinto en la red", "cuerpo": cuerpo}):
             self.base.poner_ajuste("red_resumen", hoy)
             self._avisado([v["n"] for v in pendientes], ahora)
 
