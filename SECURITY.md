@@ -5,8 +5,9 @@ pestaña Security de este repositorio (aviso privado de GitHub).
 
 ## Cómo está pensado
 
-- Los datos se guardan solo en el Umbrel. La única conexión hacia internet es la descarga opcional del modelo, de
-  una revisión fija de Hugging Face y comprobada por su SHA-256.
+- Los datos se guardan solo en el Umbrel. Hacia internet solo hay dos conexiones, las dos opcionales: la descarga del
+  modelo, de una revisión fija de Hugging Face y comprobada por su SHA-256, y los avisos, que van a Apple
+  (`api.push.apple.com`) con su título y su texto.
 - Entre la app y el Umbrel los datos viajan por la red de casa (o por la VPN), cifrados con TLS 1.2 o más. El
   certificado lo crea el servicio al primer arranque; la app lo fija la primera vez y solo lo acepta si la
   respuesta firmada de `/v1/estado` dice esa misma huella, así que un intermediario no puede colarse.
@@ -22,6 +23,11 @@ pestaña Security de este repositorio (aviso privado de GitHub).
 - De AdGuard Home solo se leen los equipos, las reglas, los servicios y las consultas de un equipo concreto por su IP;
   solo se escriben las reglas propias y la ficha de un equipo, por orden firmada de la app. Lo protegido (router,
   servidor y lo que se marque) no se puede bloquear, y eso lo comprueba el servicio, no solo la app.
+- Los avisos: la clave `.p8` la copia el dueño en `data/avisos` y el servicio solo la lee. Los identificadores de los
+  aparatos se guardan ahí (600) y no salen en la página, en la API ni en el registro. `openssl` y `curl` reciben los
+  datos por la entrada estándar, no como argumentos. Home Assistant tiene una clave propia que solo vale para
+  `POST /v1/avisos/enviar`. Esas rutas no usan la base de datos: sus números de un solo uso van en memoria y, tras
+  un reinicio, se rechaza lo firmado antes de arrancar.
 - Contenedores sin root, de solo lectura, sin capacidades y con límites de memoria (sin intercambio) y procesos.
   El del modelo no tiene puertos ni salida a internet.
 - Acciones de GitHub e imágenes de terceros fijadas por su huella; la imagen propia se fija en cuanto se publica
@@ -42,6 +48,8 @@ pestaña Security de este repositorio (aviso privado de GitHub).
 - **La contraseña de AdGuard lo puede todo en AdGuard.** No tiene usuarios limitados. Se guarda en
   `data/adguard.json` (600), entra en las copias de Umbrel y no se vuelve a enseñar. Este código solo usa las rutas de
   arriba, pero quien ejecute código dentro del contenedor podría usarla para más.
+- **Quien tenga la clave `.p8` puede mandar avisos a los aparatos apuntados.** Está en el Umbrel, sin cifrar, y entra en
+  sus copias de seguridad. Si se pierde, se revoca en la cuenta de Apple Developer.
 - **Nada se borra solo con el paso del tiempo** (salvo el texto de la voz y lo de la red, a los 90 días; dejar de
   mirar un aparato borra lo suyo). La página y
   `/v1/estado` dicen cuánto ocupan los datos y cuánto espacio queda.

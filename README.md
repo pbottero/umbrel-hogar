@@ -63,9 +63,24 @@ apunta por dónde se ha entrado, sigue el recorrido y avisa a los móviles, sin 
 - No toca la alarma ni ningún aparato: solo mira y avisa.
 - El aviso va como urgente y `/v1/alarma` dice si ha llegado (`aviso`): si no consta, la app lo manda también por su cuenta.
 
+## Avisos a los móviles
+
+Opcional. Con la clave de Apple, los avisos de Hogar salen de aquí directos a Apple, y además se piden a Home Assistant, que
+los manda a quien falte. Que haya dos salidas es a propósito: un aviso de humo no puede depender de una sola. La clave va
+la última: es lo que enciende los avisos directos, y antes de eso Home Assistant tiene que saber preguntar aquí, o sonarían dos veces.
+
+1. Copia `data/avisos/para-home-assistant.json` (lo crea el servicio al arrancar) a la carpeta de avisos de Home Assistant con
+   el nombre `cerebro.json`. Lleva una clave que solo sirve para pedir un aviso.
+2. Abre Hogar una vez en cada aparato: se apunta solo.
+3. Copia en `data/avisos` un `apns.json` como este, con tus datos, y la clave `AuthKey.p8`:
+   `{"key_id": "ABCDE12345", "team_id": "FGHIJ67890", "topic": "com.ejemplo.app"}`.
+
+Quien pide un aviso tiene que tener otra salida: `503` o ningún enviado quieren decir que aquí no se ha podido.
+
 ## Desarrollo
 
-Solo biblioteca estándar de Python 3.13, sin dependencias. El certificado de la API lo crea el programa `openssl` de la imagen base.
+Solo biblioteca estándar de Python 3.13, sin dependencias de Python. El certificado de la API y la firma de los avisos los hace
+el programa `openssl` de la imagen base; los avisos salen con `curl`, porque Apple exige HTTP/2.
 
 ```
 cd servicio

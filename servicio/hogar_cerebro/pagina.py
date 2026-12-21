@@ -183,6 +183,19 @@ def dibujar(e: dict, *, zona, direccion: str | None, clave: str, hogar: int | No
     else:
         hogar_color, hogar_corto = "ojo", "Sin conectar"
         hogar_texto = "Es donde verás las ideas. Se conecta con una clave, que se pega en cada aparato."
+    avisos = e["avisos"]
+    if avisos["estado"] == "preparados":
+        n = avisos["aparatos"]
+        av_color, av_corto = "bien", "Preparados"
+        av_texto = f"Los avisos de Hogar salen de aquí directos a {n} aparato{'' if n == 1 else 's'}. Si esto fallara, los manda Home Assistant."
+    elif avisos["estado"] == "sin aparatos":
+        av_color, av_corto = "ojo", "Sin aparatos"
+        av_texto = "La clave de Apple está. Falta abrir Hogar una vez en cada aparato para que se apunte. Mientras, los manda Home Assistant."
+    else:
+        av_color, av_corto = "ojo", "Por Home Assistant"
+        n = avisos["aparatos"]
+        av_texto = ("Los avisos salen por Home Assistant. Para que salgan de aquí falta la clave de Apple. "
+                    f"Aparatos ya apuntados: {n}.")
     # Mientras conecta, la página se vuelve a pedir sola (no hay JavaScript); en los demás casos no, por si se está escribiendo.
     refresco = '<meta http-equiv="refresh" content="4;url=/">' if estado == "esperando" and not problema else ""
     return f"""<!doctype html><html lang="es"><head><meta charset="utf-8">{refresco}
@@ -206,6 +219,13 @@ def dibujar(e: dict, *, zona, direccion: str | None, clave: str, hogar: int | No
 <details><summary>Cambiar la clave</summary>
 <p>Hazlo si crees que alguien la ha visto. La de ahora deja de valer en el acto y tendrás que pegar la nueva en cada aparato.</p>
 {_boton("/clave", csrf, "Cambiar clave")}</details></section>
+<section><div class="titulo"><h2>Avisos al móvil</h2><span class="estado {av_color}">{av_corto}</span></div>
+<p class="suave">{av_texto}</p>
+<details><summary>Poner la clave de Apple</summary>
+<ol><li>Antes, abre Hogar una vez en cada aparato y mira aquí que estén todos apuntados.</li>
+<li>En <b>Archivos</b> de Umbrel, copia <code>AuthKey.p8</code> y <code>apns.json</code> de la carpeta de avisos de Home Assistant.</li>
+<li>Pégalos en la carpeta <code>data/avisos</code> de Cerebro de Hogar. Cópialos, no los muevas: Home Assistant los sigue necesitando.</li></ol>
+<small>No abras la clave ni se la des a nadie: con ella se pueden mandar avisos a tus aparatos.</small></details></section>
 <section class="solo"><details><summary>Detalles técnicos</summary><dl class="datos">
 <div><dt>Versión</dt><dd>{e_(config.VERSION)}</dd></div>
 <div><dt>Medidas guardadas</dt><dd>{_numero(e["medidas"])}</dd></div>
