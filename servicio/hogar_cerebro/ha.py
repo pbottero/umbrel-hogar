@@ -511,7 +511,7 @@ class Conector(threading.Thread):
         cliente = self.cliente()
         if cliente is None or self.estado != "conectado":
             return False
-        limpio = {"categoria": "alarma" if datos.get("categoria") == "alarma" else "ideas", "clave": texto_aviso(datos["clave"], 80),
+        limpio = {"categoria": datos["categoria"] if datos.get("categoria") in ("alarma", "seguridad") else "ideas", "clave": texto_aviso(datos["clave"], 80),
                   "titulo": texto_aviso(datos["titulo"], 80), "cuerpo": texto_aviso(datos["cuerpo"], 200),
                   "urgente": 1 if datos.get("urgente") else 0}
         try:

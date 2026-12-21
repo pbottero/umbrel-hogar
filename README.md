@@ -14,7 +14,7 @@ Tienda de apps de Umbrel con una sola app: **Cerebro de Hogar**, el servicio que
   peligrosos, nuevos o de un uso raro, y bloquea a un aparato lo que se confirme en la app.
 
 En casa nunca acciona nada: solo propone, y la app pregunta antes. Nunca propone abrir, desbloquear ni quitar la alarma.
-La única escritura en Home Assistant es llamar a `shell_command.hogar_enviar` para mandar un aviso.
+La única escritura en Home Assistant es llamar a `shell_command.hogar_enviar` para mandar un aviso, si no puede mandarlo él.
 
 Inteligencia artificial local opcional (desactivada por defecto): un modelo pequeño en llama.cpp, sin salida a
 internet, que solo reescribe el texto de sugerencias ya elegidas y agrupa frases de voz no entendidas. Qué se
@@ -60,9 +60,23 @@ apunta por dónde se ha entrado, sigue el recorrido y avisa a los móviles, sin 
 - El plano y los recorridos se quedan en el Umbrel. Se guardan los diez últimos, treinta días como mucho.
 - No toca la alarma ni ningún aparato: solo mira y avisa.
 
+## Avisos a los móviles
+
+Opcional. Con la clave de Apple, los avisos de Hogar salen de aquí directos a Apple. Sin ella, o si algo falla, los
+manda Home Assistant como siempre: que haya dos salidas es a propósito, para que un aviso de humo no dependa de una sola.
+
+1. Copia en `data/avisos` la clave `AuthKey.p8` y un `apns.json` como este, con tus datos:
+   `{"key_id": "ABCDE12345", "team_id": "FGHIJ67890", "topic": "com.ejemplo.app"}`.
+2. Abre Hogar una vez en cada aparato: se apunta solo.
+3. Para que Home Assistant también los pida aquí, copia `data/avisos/para-home-assistant.json` a su carpeta de avisos con
+   el nombre `cerebro.json`. Lleva una clave que solo sirve para pedir un aviso.
+
+Quien pide un aviso tiene que tener otra salida: `503` o ningún enviado quieren decir que aquí no se ha podido.
+
 ## Desarrollo
 
-Solo biblioteca estándar de Python 3.13, sin dependencias. El certificado de la API lo crea el programa `openssl` de la imagen base.
+Solo biblioteca estándar de Python 3.13, sin dependencias de Python. El certificado de la API y la firma de los avisos los hace
+el programa `openssl` de la imagen base; los avisos salen con `curl`, porque Apple exige HTTP/2.
 
 ```
 cd servicio

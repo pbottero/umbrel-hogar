@@ -466,7 +466,7 @@ class Gestor:
                     continue
             s = json.loads(cuerpo)
             if self.m.avisar({"clave": f"sugerencia:{sid}", "titulo": s["titulo"], "cuerpo": s["detalle"],
-                              "urgente": importancia >= 3}):
+                              "categoria": "seguridad" if importancia >= 3 else "ideas", "urgente": importancia >= 3}):
                 with self.base.escribir() as c:
                     c.execute("UPDATE sugerencias SET avisada=? WHERE id=?", (ahora, sid))
                 enviados += importancia < 3

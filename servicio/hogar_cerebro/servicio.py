@@ -6,7 +6,7 @@ import threading
 import time
 from collections import Counter
 
-from . import almacen, base as base_, claves, config, firma, gestor as gestor_, modelo as modelo_
+from . import almacen, avisos as avisos_, base as base_, claves, config, firma, gestor as gestor_, modelo as modelo_
 from . import guardia as guardia_, preferencias, resumen, tiempo, tls, vigia as vigia_
 from .adguard import ConfiguracionAdGuard
 from .ha import Configuracion, Conector
@@ -24,6 +24,8 @@ class Memoria:
         self.clave_api = claves.ClaveApi(ajustes.clave, ajustes.datos)
         # Certificado propio de la API (HTTPS); la app fija su huella, que va en /v1/estado.
         self.tls, self.certificado = tls.preparar(ajustes.datos / "tls")
+        # Avisos a los móviles, directos a Apple.
+        self.avisos = avisos_.Avisos(ajustes.datos, self.zona(), self.certificado, ajustes.puerto_api)
         self.config_ha = Configuracion(ajustes.datos)
         self.conector = Conector(self, self.config_ha)
         self.modelo = modelo_.Modelo(ajustes) if (con_modelo and ajustes.modelo) else None
@@ -155,7 +157,7 @@ class Memoria:
         return {"version": config.VERSION, **datos,
                 "ha": {"estado": self.conector.estado, "ultimo": self.conector.ultimo or self.base.ajuste("ha_ultimo")},
                 "modelo": {"estado": modelo_estado, "nombre": config.MODELO_NOMBRE},
-                "copia": self.base.ajuste("copia"), "certificado": self.certificado}
+                "copia": self.base.ajuste("copia"), "certificado": self.certificado, "avisos": self.avisos.estado()}
 
     def espacio_libre(self) -> int:
         try:
@@ -215,6 +217,16 @@ class Memoria:
         return self._conectado_desde
 
     def avisar(self, datos: dict) -> bool:
+        """Primero, directo a Apple. Si aquí no está preparado o no ha llegado a nadie, por Home Assistant, como siempre."""
+        try:
+            r = self.avisos.enviar(avisos_.aviso({"categoria": "ideas", "cuerpo": "", **datos}))
+            if r["enviados"] or not r["fallidos"]:
+                return True
+        except Invalido:
+            return False
+        except Exception as e:
+            if not isinstance(e, avisos_.SinPreparar):
+                print(f"avisos: {type(e).__name__}", flush=True)
         return self.conector.avisar(datos)
 
     # ---------------------------------------------------------------- trabajo periódico
@@ -260,7 +272,7 @@ class Memoria:
         """Cada minuto lo barato (`ahora`, `raro`, avisos); una vez al día, lo de madrugada."""
         while not self.parar.is_set():
             try:
-                z = self.zona()
+                z = self.avisos.zona = self.zona()
                 local = tiempo.local(tiempo.ahora_ms(), z)
                 hoy = local.date().isoformat()
                 if (local.hour * 60 + local.minute >= HORA_NOCHE and self.base.ajuste("noche") != hoy) \

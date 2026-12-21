@@ -4,7 +4,7 @@ import re
 import threading
 from urllib.parse import parse_qsl
 
-from . import firma, guardia, validacion, vigia
+from . import avisos, firma, guardia, validacion, vigia
 from .ha import SinPermiso
 from .red import Peticion, Respuesta, Rechazo, error, json_respuesta
 
@@ -16,7 +16,10 @@ RUTAS = {"/v1/registros": "POST", "/v1/catalogo": "PUT", "/v1/sugerencias": "GET
          "/v1/estado": "GET", "/v1/borrar": "POST", "/v1/preferencias": "GET", "/v1/preferencias/quitar": "POST",
          "/v1/red": "GET", "/v1/red/aparato": "GET", "/v1/red/servicios": "GET", "/v1/red/aparatos": "POST",
          "/v1/red/normal": "POST", "/v1/red/bloquear": "POST",
-         "/v1/alarma": "GET", "/v1/alarma/plano": "PUT"}
+         "/v1/alarma": "GET", "/v1/alarma/plano": "PUT",
+         "/v1/avisos": "GET", "/v1/avisos/aparato": "POST", "/v1/avisos/enviar": "POST"}
+# Un aviso de humo no espera a nadie: estas rutas no tocan la base de datos, que puede estar ocupada.
+SIN_BASE = {"/v1/avisos", "/v1/avisos/aparato", "/v1/avisos/enviar"}
 
 
 class Api:
@@ -49,13 +52,20 @@ class Api:
                 cuerpo = p.leer_cuerpo(maximo)
             except Rechazo as r:
                 return error(429 if frenada and r.codigo == 413 else r.codigo)
-            if not firma.firma_correcta(clave, p.metodo, p.objetivo, fecha, nonce, cuerpo, firma_):
+            buena = firma.firma_correcta(clave, p.metodo, p.objetivo, fecha, nonce, cuerpo, firma_)
+            # Home Assistant tiene su propia clave, que solo sirve para pedir un aviso.
+            if not buena and p.objetivo == "/v1/avisos/enviar":
+                clave = self.m.avisos.clave_ha
+                buena = firma.firma_correcta(clave, p.metodo, p.objetivo, fecha, nonce, cuerpo, firma_)
+            if not buena:
                 self.freno.fallo(p.ip)
                 return error(no_autorizado)
-            if not self.m.nonce_nuevo(nonce):
+            sin_base = p.ruta in SIN_BASE
+            if not (self.m.avisos.nonces.nuevo(nonce, fecha) if sin_base else self.m.nonce_nuevo(nonce)):
                 self.freno.fallo(p.ip)
                 return error(no_autorizado)
-            self.m.app_vista(p.ip)
+            if not sin_base:
+                self.m.app_vista(p.ip)
             codigo, datos = self._ruta(p, cuerpo)
         finally:
             if grande:
@@ -101,7 +111,13 @@ class Api:
                 return 200, {"servicios": self.m.vigia.servicios()}
             if p.ruta == "/v1/alarma":
                 return 200, self.m.guardia.estado()
+            if p.ruta == "/v1/avisos":
+                return 200, {**self.m.avisos.estado(), "nombres": self.m.avisos.nombres()}
             datos = validacion.leer_json(cuerpo)
+            if p.ruta == "/v1/avisos/aparato":
+                return 200, self.m.avisos.apuntar(avisos.aparato(datos))
+            if p.ruta == "/v1/avisos/enviar":
+                return 200, self.m.avisos.enviar(avisos.aviso(datos))
             if p.ruta == "/v1/alarma/plano":
                 self.m.guardia.configurar(guardia.validar(datos))
                 return 200, self.m.guardia.estado()
@@ -130,6 +146,8 @@ class Api:
             if not self.m.responder(m.group(1).lower(), r):
                 return 404, {"error": "no existe"}
             return 200, {}
+        except avisos.SinPreparar:
+            return 503, {"error": "sin preparar"}
         except vigia.NoSePuede as e:
             return 409, {"error": str(e)}
         except SinPermiso:
