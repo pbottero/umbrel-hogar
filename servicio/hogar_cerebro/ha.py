@@ -527,7 +527,8 @@ class Conector(threading.Thread):
         # Lo urgente se intenta aunque se haya cortado el flujo.
         if cliente is None or self.estado != "conectado" and not datos.get("urgente"):
             return ""
-        limpio = {"categoria": "alarma" if datos.get("categoria") == "alarma" else "ideas", "clave": texto_aviso(datos["clave"], 80),
+        limpio = {"categoria": datos["categoria"] if datos.get("categoria") in ("alarma", "seguridad", "red") else "ideas",
+                  "clave": texto_aviso(datos["clave"], 80),
                   "titulo": texto_aviso(datos["titulo"], 80), "cuerpo": texto_aviso(datos["cuerpo"], 400),
                   "urgente": 1 if datos.get("urgente") else 0}
         try:

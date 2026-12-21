@@ -313,6 +313,12 @@ class ConHomeAssistantFalso(ConServicio):
                 c.run()
             self.assertEqual(max(esperas), tope)
 
+    def test_aviso_de_la_red_llega_con_su_categoria(self):
+        self.conectar()
+        for categoria in ("red", "alarma", "seguridad", "inventada"):
+            self.assertTrue(self.memoria.conector.avisar({"categoria": categoria, "clave": "x", "titulo": "x", "cuerpo": "x"}))
+        self.assertEqual([a["categoria"] for a in self.ha.avisos], ["red", "alarma", "seguridad", "ideas"])
+
     def test_sensor_callado(self):
         self.conectar()
         self.ha.emitir("state_changed", {"entity_id": "sensor.temperatura_salon",

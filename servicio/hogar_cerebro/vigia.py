@@ -21,6 +21,7 @@ from .validacion import Invalido
 ESPERA_BLOQUEO = 5  # segundos
 HORA_MS = 3_600_000
 CADA_S = 300
+ESPERA_MAX_MS = 6 * HORA_MS   # un aparato que falla siempre se vuelve a probar cada vez más tarde, hasta esto
 HISTORIA_DIAS = 14       # lo que guarda AdGuard: con eso ya se empieza sabiendo algo
 GUARDAR_DIAS = 90
 APRENDER_DIAS = 7        # sin una semana de un aparato no se dice que algo suyo es raro
@@ -36,9 +37,9 @@ _AMENAZAS = re.compile(r"threat|malware|phish|malicious|urlhaus|scam|botnet", re
 # Por el nombre se propone qué es; en casa se corrige. El orden importa: gana lo primero que encaje.
 _PISTAS = [
     ("servidor", r"umbrel|servidor|server|\bnas\b|synology|home ?assistant"),
-    ("router", r"router|archer|gateway|pasarela"),
+    ("router", r"router|archer"),
     ("tele", r"apple ?tv"),
-    ("puente", r"puente|bridge|\bhub\b|homepod|matter|thread|zigbee|\bhue\b"),
+    ("puente", r"puente|bridge|\bhub\b|homepod|matter|thread|zigbee|\bhue\b|\bgw[-_ ]?\d+\b"),
     ("tableta", r"ipad|tablet"),
     ("movil", r"iphone|m[oó]vil|phone|android|galaxy|pixel|watch|reloj"),
     ("ordenador", r"mac(book|mini| mini)?\b|imac|port[aá]til|laptop|\bpc\b|desktop|ordenador|windows|^xw|thinkpad"),
@@ -52,6 +53,8 @@ _PISTAS = [
     ("luz", r"luz|l[aá]mpara|bombilla|light|\bled\b|nanoleaf|yeelight"),
     ("enchufe", r"enchufe|plug|shelly|meross|interruptor|esp[-_]|tuya|rel[eé]"),
     ("electrodomestico", r"horno|lavadora|lavavajillas|nevera|frigor|secadora|cafetera|vitro|freidora"),
+    # Lo último: una pasarela puede ser de la caldera. El router se reconoce además por su dirección.
+    ("puente", r"gateway|pasarela"),
 ]
 _ETIQUETAS = {"device_tv": "tele", "device_camera": "camara", "device_phone": "movil", "device_pc": "ordenador",
               "device_laptop": "ordenador", "device_tablet": "tableta", "device_gameconsole": "consola",
@@ -59,7 +62,8 @@ _ETIQUETAS = {"device_tv": "tele", "device_camera": "camara", "device_phone": "m
 
 
 # Sostienen la domótica o son la pantalla de casa: se proponen como protegidos (en casa se puede cambiar).
-_PROTEGER = re.compile(r"puente|bridge|\bhub\b|homepod|apple ?tv|matter|thread|zigbee|\bhue\b|ipad|pared", re.I)
+# También nace protegido lo que no se sabe qué es: puede ser un altavoz central con el nombre de su cuarto.
+_PROTEGER = re.compile(r"puente|bridge|\bhub\b|homepod|apple ?tv|matter|thread|zigbee|\bhue\b|\bgw[-_ ]?\d+\b|gateway|pasarela|ipad|pared", re.I)
 
 
 class NoSePuede(Exception):
@@ -113,6 +117,7 @@ class Vigia(threading.Thread):
         self._equipos: dict[str, dict] = {}       # MAC → {ip, conectado}, según el router
         self._equipos_hora = float("-inf")
         self._servicios: list[dict] = []
+        self._fallos: dict[str, tuple[int, int]] = {}   # aparato → (veces seguidas que no se ha podido leer, hasta cuándo esperar)
 
     def cliente(self):
         if self._cliente_fijo:
@@ -135,7 +140,9 @@ class Vigia(threading.Thread):
                 self.estado = "sin conexion"
                 print(f"vigía: {type(e).__name__}", flush=True)
             # Sin configurar no hay nada que mirar hasta que alguien ponga la clave en la página.
-            self.config.cambio.wait(CADA_S if self.estado != "falta" else 3600)
+            if self.config.cambio.wait(CADA_S if self.estado != "falta" else 3600):
+                # Han cambiado los datos o la lista: los que fallaban se prueban ya.
+                self._fallos = {cual: (veces, 0) for cual, (veces, _) in self._fallos.items()}
 
     def vuelta(self, ahora: int | None = None) -> None:
         cliente = self.cliente()
@@ -150,12 +157,35 @@ class Vigia(threading.Thread):
             nombres, _ = cliente.filtros()
         listas = {i for i, n in nombres.items() if _AMENAZAS.search(n)}
         self._mirar_router()
-        for a in self._vigilados():
-            self._leer(cliente, a, listas, ahora)
+        self._leer_todos(cliente, listas, ahora)
         self._presencia(ahora)
         self.revisar(ahora)
         self.estado = "conectado"
         self._resumen_del_dia(ahora)
+
+    def _leer_todos(self, cliente, listas: set[int], ahora: int) -> None:
+        """Cada aparato por su cuenta: si uno falla, se sigue con el siguiente y solo ese espera, cada vez más."""
+        vigilados = self._vigilados()
+        self._fallos = {a["id"]: self._fallos[a["id"]] for a in vigilados if a["id"] in self._fallos}
+        for a in vigilados:
+            veces, hasta = self._fallos.get(a["id"], (0, 0))
+            if ahora < hasta:
+                continue
+            try:
+                self._leer(cliente, a, listas, ahora)
+            except SinPermiso:
+                raise   # la contraseña es la misma para todos: insistir haría que AdGuard cerrase la puerta
+            except Exception as e:
+                espera = min(CADA_S * 1000 * 2 ** min(veces, 10), ESPERA_MAX_MS)
+                self._fallos[a["id"]] = (veces + 1, ahora + espera)
+                print(f"vigía: un aparato no se puede leer ({type(e).__name__}), van {veces + 1}", flush=True)
+            else:
+                self._fallos.pop(a["id"], None)
+
+    def sin_leer(self) -> list[str]:
+        """Los nombres de los aparatos que ahora mismo no se pueden leer, para la página."""
+        fallos = dict(self._fallos)
+        return sorted((a["nombre"] for a in self._vigilados() if a["id"] in fallos), key=str.lower) if fallos else []
 
     def _sincronizar(self, fichas: list[dict]) -> None:
         vistos = []
@@ -168,7 +198,7 @@ class Vigia(threading.Thread):
                 tipo = proponer_tipo(f["name"], f.get("tags"))
                 if ip and ip.endswith(".1"):
                     tipo = "router"
-                protegido = tipo in SIEMPRE_PROTEGIDOS | {"puente", "tableta"} or bool(_PROTEGER.search(f["name"]))
+                protegido = tipo in SIEMPRE_PROTEGIDOS | {"puente", "tableta", "otro"} or bool(_PROTEGER.search(f["name"]))
                 c.execute("""INSERT INTO red_aparatos(id, nombre, ip, tipo, vigilado, protegido) VALUES(?, ?, ?, ?, 0, ?)
                              ON CONFLICT(id) DO UPDATE SET nombre=excluded.nombre, ip=excluded.ip""",
                           (cual, f["name"][:120], ip, tipo, protegido))
@@ -256,9 +286,11 @@ class Vigia(threading.Thread):
             encendido = {a["id"]: c.execute("SELECT COUNT(*) FROM red_presencia WHERE aparato=? AND hora > ?",
                                             (a["id"], ahora - tiempo.DIA_MS)).fetchone()[0] for a in aparatos}
         nuevos = []
-        callados = [a for a in aparatos if _callado(cifras[a["id"]], encendido[a["id"]])]
+        # De los que no se han podido leer no se sabe si callan.
+        leidos = [a for a in aparatos if a["id"] not in self._fallos]
+        callados = [a for a in leidos if _callado(cifras[a["id"]], encendido[a["id"]])]
         # Si se callan casi todos a la vez, lo que falla es AdGuard o el servidor, no los aparatos.
-        if len(callados) > 1 and len(callados) * 2 > len(aparatos):
+        if len(callados) > 1 and len(callados) * 2 > len(leidos):
             callados = []
         for a in aparatos:
             sabido = a["desde"] is not None and ahora - a["desde"] >= APRENDER_DIAS * tiempo.DIA_MS
@@ -303,7 +335,7 @@ class Vigia(threading.Thread):
                                       WHERE v.tipo='amenaza' AND v.estado='abierto' AND v.avisado IS NULL AND v.hora > ?""",
                                 ahora - tiempo.DIA_MS)
         for v in pendientes:
-            if self.m.avisar({"categoria": "alarma", "clave": f"red-{v['aparato']}-{v['dominio']}",
+            if self.m.avisar({"categoria": "red", "clave": f"red-{v['aparato']}-{v['dominio']}",
                               "titulo": f"{v['nombre']}: destino peligroso",
                               "cuerpo": f"Ha buscado {v['dominio']}, que está en la lista de amenazas. AdGuard lo ha bloqueado."}):
                 self._avisado([v["n"]], ahora)
@@ -329,7 +361,7 @@ class Vigia(threading.Thread):
             if frases[v["tipo"]] not in porque[v["nombre"]]:
                 porque[v["nombre"]].append(frases[v["tipo"]])
         cuerpo = ". ".join(f"{n}: {', '.join(p)}" for n, p in list(porque.items())[:4])
-        if self.m.avisar({"categoria": "alarma", "clave": "red-resumen", "titulo": "Algo distinto en la red", "cuerpo": cuerpo}):
+        if self.m.avisar({"categoria": "red", "clave": "red-resumen", "titulo": "Algo distinto en la red", "cuerpo": cuerpo}):
             self.base.poner_ajuste("red_resumen", hoy)
             self._avisado([v["n"] for v in pendientes], ahora)
 
@@ -366,6 +398,8 @@ class Vigia(threading.Thread):
                         uno["estado"] = "mirar"
                     elif self._ip_de(a) is None:
                         uno["estado"] = "direccion"
+                    elif a["id"] in self._fallos:
+                        uno["estado"] = "no se lee"
                     elif semana < 20 and horas >= 22:
                         uno["estado"] = "no se ve"
                     elif a["desde"] is None:

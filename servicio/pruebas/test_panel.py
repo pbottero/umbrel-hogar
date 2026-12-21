@@ -64,6 +64,18 @@ class Panel(ConServicio):
         self.pedir("POST", "/adguard-quitar", {"csrf": self.csrf()})
         self.assertIsNone(self.memoria.config_adguard.leer())
 
+    def test_adguard_dice_que_aparato_falla(self):
+        self.memoria.config_adguard.guardar("http://192.168.1.10:8095", "ana", "clave-inventada")
+        self.memoria.vigia.estado = "conectado"
+        self.assertNotIn("No se puede leer", self.pedir("GET", "/")[2])
+        with self.memoria.base.escribir() as c:
+            c.execute("INSERT INTO red_aparatos(id, nombre, tipo, vigilado, protegido) VALUES('020000000012', 'Robot <b>', 'robot', 1, 0)")
+        self.memoria.vigia._fallos = {"020000000012": (1, 0)}
+        html = self.pedir("GET", "/")[2]
+        self.assertIn("No se puede leer: Robot &lt;b&gt;.", html)
+        self.assertIn("Falla un aparato", html)
+        self.assertNotIn("Sin conexión", html)
+
     def test_guardar_y_no_enseñar_el_token(self):
         csrf = self.csrf()
         codigo, h, _ = self.pedir("POST", "/guardar", {"csrf": csrf, "direccion": "http://192.168.1.10:8123",
