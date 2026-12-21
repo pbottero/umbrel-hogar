@@ -8,13 +8,14 @@ import json
 import re
 import uuid
 
-from . import almacen, detectores, historial, modelo as modelo_, reglas, textos, tiempo
+from . import almacen, detectores, historial, modelo as modelo_, preferencias, reglas, textos, tiempo
 from .detectores import Candidato
 
 MAX_VIVAS = 3
 MAX_NUEVAS_DIA = 4
 MAX_AVISOS_DIA = 3
 SILENCIO_NO_DIAS = [3, 7, 21, 60, 180]
+NO_UTIL = 3  # «No es útil» pesa como tres «Ahora no»: calla 21 días
 CADUCA = {"ahora": 90 * 60_000, "raro": 12 * 3_600_000, "rutina": 7 * tiempo.DIA_MS, "cambio": 7 * tiempo.DIA_MS}
 REPETIR = {"ahora": 20 * 3_600_000, "raro": 12 * 3_600_000, "rutina": 7 * tiempo.DIA_MS, "cambio": 7 * tiempo.DIA_MS}
 SEGURIDAD = {"moisture", "smoke", "gas", "carbon_monoxide"}
@@ -76,6 +77,7 @@ class Gestor:
                 c.execute("INSERT INTO modelos(clave, cuerpo) VALUES(?, ?) ON CONFLICT(clave) DO UPDATE SET "
                           "cuerpo=excluded.cuerpo", (clave, json.dumps(valor)))
         candidatos = [x for x in candidatos if not self._silenciada(x.partes, ahora) and not self._automatizada(x)]
+        candidatos = self._permitidas(candidatos, ahora)
         candidatos = self._ordenar(candidatos)
         self._preparar_textos(candidatos[:3], res["habitos"])
         self.publicar(candidatos, ahora)
@@ -130,10 +132,21 @@ class Gestor:
     def tick(self) -> None:
         ahora = tiempo.ahora_ms()
         self._caducar(ahora)
-        cands = self._ahora(ahora) + self._raros(ahora)
+        cands = self._permitidas(self._ahora(ahora) + self._raros(ahora), ahora)
         self._resolver(ahora, cands)
         self.publicar(cands, ahora)
         self.avisar(ahora)
+
+    def _permitidas(self, cands: list[Candidato], ahora: int) -> list[Candidato]:
+        """Las que respetan lo que en casa se ha pedido cambiar. Las de seguridad salen siempre."""
+        with self.base.leer() as c:
+            prefs = preferencias.cargar(c)
+            if not prefs:
+                return cands
+            estados, cosas = self._estados(c), self._cosas(c)
+        zona, alguien = self.m.zona(), self._alguien(estados, cosas)
+        return [x for x in cands if x.importancia >= preferencias.SEGURIDAD or preferencias.permite(
+            prefs, x.partes, [cosas[s][1] for s in x.sujetos if s in cosas], x.tipo, ahora, zona, alguien)]
 
     def _modelos(self) -> dict:
         with self.base.leer() as c:
@@ -157,13 +170,14 @@ class Gestor:
         zona = self.m.zona()
         mod = self._modelos()
         with self.base.leer() as c:
-            estados, cosas = self._estados(c), self._cosas(c)
+            estados, cosas, prefs = self._estados(c), self._cosas(c), preferencias.cargar(c)
         alguien = self._alguien(estados, cosas)
         hoy, minuto = tiempo.dia_logico(ahora, zona)
         salida = []
         for hab in mod.get("habitos", []):
             sid = hab["sid"]
-            if not detectores.aplicable_hoy(hab["conjunto"], hoy) or not hab["minuto"] + 25 <= minuto <= hab["minuto"] + 75:
+            espera = preferencias.espera_ms(prefs, [hab["parte"]], [cosas[sid][1]] if sid in cosas else []) // 60_000
+            if not detectores.aplicable_hoy(hab["conjunto"], hoy) or not 25 <= minuto - hab["minuto"] - espera <= 75:
                 continue
             est = estados.get(sid)
             inicio = tiempo.ms_de(hoy, hab["minuto"] - detectores.PRUEBA_MIN, zona)
@@ -175,25 +189,30 @@ class Gestor:
                 tipo="ahora", clase="hora", partes=[hab["parte"]], sujetos=[sid], accion=hab["accion"],
                 valor=hab["valor"], veces=hab["veces"], de=hab["de"], fuerza=hab["fuerza"],
                 datos={"minuto": hab["minuto"], "conjunto": hab["conjunto"], "nombres": [cosas[sid][2] or cosas[sid][1]],
-                       "caduca": tiempo.ms_de(hoy, hab["minuto"] + 90, zona)}))
+                       "caduca": tiempo.ms_de(hoy, hab["minuto"] + 90 + espera, zona)}))
         # La casa se ha quedado vacía y sigue encendido lo que se suele apagar al salir.
         if alguien is False:
             ultima_salida = max((estados[s][1] for s, f in cosas.items() if f[4] == "person" and s in estados), default=0)
-            if 5 * 60_000 <= ahora - ultima_salida <= 2 * 3_600_000:
+            fuera = ahora - ultima_salida
+            if 5 * 60_000 <= fuera <= 6 * 3_600_000:
                 for x in mod.get("salir", []):
                     est = estados.get(x["sid"])
                     if est and est[0] not in (x["valor"], "off", "closed") and x["sid"] in cosas:
+                        clave = cosas[x["sid"]][1]
+                        espera = preferencias.espera_ms(prefs, [f"ahora-salir|{clave}"], [clave])
+                        if not 5 * 60_000 <= fuera - espera <= 2 * 3_600_000:
+                            continue
                         salida.append(Candidato(
-                            tipo="ahora", clase="salir", partes=[f"ahora-salir|{cosas[x['sid']][1]}"],
+                            tipo="ahora", clase="salir", partes=[f"ahora-salir|{clave}"],
                             sujetos=[x["sid"]], accion=x["accion"], valor=x["valor"], fuerza=x["fuerza"],
                             datos={"nombres": [cosas[x["sid"]][2] or cosas[x["sid"]][1]],
-                                   "caduca": ultima_salida + 2 * 3_600_000}))
+                                   "caduca": ultima_salida + 2 * 3_600_000 + espera}))
         return salida
 
     def _raros(self, ahora: int) -> list[Candidato]:
         mod = self._modelos()
         with self.base.leer() as c:
-            estados, cosas = self._estados(c), self._cosas(c)
+            estados, cosas, prefs = self._estados(c), self._cosas(c), preferencias.cargar(c)
         alguien = self._alguien(estados, cosas)
         salida = []
         for sid_texto, d in mod.get("duraciones", {}).items():
@@ -202,7 +221,7 @@ class Gestor:
             if not est or not f or est[0] not in ("on", "open"):
                 continue
             lleva = ahora - est[1]
-            if not d["limite"] < lleva < 10 * tiempo.DIA_MS:
+            if not d["limite"] + preferencias.espera_ms(prefs, [f"duracion|{f[1]}"], [f[1]]) < lleva < 10 * tiempo.DIA_MS:
                 continue
             orden = reglas.accion(f[4], f[5], f[2], "off", json.loads(f[6]) if f[6] else []) if f[7] else None
             vacia = alguien is False
@@ -395,7 +414,7 @@ class Gestor:
                 c.execute("UPDATE sugerencias SET respuesta=?, respondida=?, estado='contestada' WHERE id=?",
                           (r["respuesta"], ahora, sid))
                 for parte in json.loads(partes):
-                    self._aprender(c, parte, tipo, r["respuesta"], ahora)
+                    self._aprender(c, parte, tipo, r["respuesta"], ahora, r.get("util", True))
             # Queda apuntada como un registro de `propuesta`, igual que las que manda la app.
             dia, franja = tiempo.dia_y_franja(r["hora"], self.m.zona())
             ap = r.get("aparato")
@@ -403,14 +422,16 @@ class Gestor:
                          sujeto, valor, origen, datos) VALUES(?,?,?,?,?,?,?,'propuesta','responder',?,?,'mano',?)""",
                       (r["id"].lower(), r["hora"], ahora, dia, franja, ap["id"] if ap else None, r.get("persona"),
                        almacen.sujeto_por_clave(c, clave[:200]), r["respuesta"],
-                       json.dumps({"fuente": "memoria", "tipo": tipo})))
+                       json.dumps({"fuente": "memoria", "tipo": tipo, "sugerencia": sid,
+                                   **({} if r.get("util", True) else {"util": False}),
+                                   **({"motivo": r["motivo"]} if r.get("motivo") else {})}, ensure_ascii=False)))
         return True
 
-    def _aprender(self, c, parte: str, tipo: str, respuesta: str, ahora: int) -> None:
+    def _aprender(self, c, parte: str, tipo: str, respuesta: str, ahora: int, util: bool = True) -> None:
         fila = c.execute("SELECT noes, sies FROM silencios WHERE parte=?", (parte,)).fetchone() or (0, 0)
         noes, sies, hasta, nunca = fila[0], fila[1], 0, 0
         if respuesta == "no":
-            noes += 1
+            noes = noes + 1 if util else max(noes + 1, NO_UTIL)
             hasta = ahora + SILENCIO_NO_DIAS[min(int(noes) - 1, len(SILENCIO_NO_DIAS) - 1)] * tiempo.DIA_MS
         elif respuesta == "nunca":
             nunca = 1
