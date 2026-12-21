@@ -21,8 +21,8 @@ description: >-
   reescribe los textos; todo lo que escribe se comprueba y, si algo no cuadra, se usa la frase preparada.
 
 
-  En esta página se conecta con Home Assistant. La app Hogar habla con el servicio por el puerto 8471, con la
-  contraseña que enseña Umbrel para esta app.
+  En esta página se conecta con Home Assistant. La app Hogar habla con el servicio por el puerto 8471, con la clave
+  que enseña esta página.
 releaseNotes: ""
 developer: pbottero
 website: https://github.com/pbottero/umbrel-hogar
