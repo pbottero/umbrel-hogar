@@ -33,8 +33,9 @@ APARATOS, PARA_HA = "aparatos.json", "para-home-assistant.json"
 SERVIDORES = {"production": "https://api.push.apple.com", "sandbox": "https://api.sandbox.push.apple.com"}
 MAX_APARATOS = 30
 # El humo se pide a la vez aquí y por Home Assistant, que también pregunta aquí: el mismo aviso dos veces en este rato
-# suena una; la segunda vez solo se intenta con los que fallaron.
-REPETIDO_S = 20
+# suena una; la segunda vez solo se intenta con los que fallaron. Da tiempo a que Home Assistant tropiece una vez y no llega al
+# minuto, que es cuando Hogar repite el aviso para que alguien lo oiga.
+REPETIDO_S = 45
 # Lo que cada uno puede quitarse en Hogar › Ajustes › Avisos. El mismo reparto que hace Home Assistant.
 ELEGIBLES = {"personas", "alarma", "puertas", "encendido", "ideas"}
 _DISPOSITIVO = re.compile(r"[A-Za-z0-9-]{1,40}")
