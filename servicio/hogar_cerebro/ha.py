@@ -317,7 +317,7 @@ class ClienteHA:
             con.close()
 
     def avisar(self, datos: dict) -> str:
-        """Qué ha sido del aviso: «entregado» (Apple lo tiene para algún aparato), «sin_confirmar» (el programa no lo dice)
+        """Qué ha sido del aviso: «entregado» (Apple lo tiene para todos), «sin_confirmar» (no lo dice, o falló alguno)
         o «» si no ha salido. Que Home Assistant conteste no basta: contesta igual cuando el programa falla."""
         con, r = self._pedir("POST", RUTA_AVISO, json.dumps(datos, ensure_ascii=False).encode())
         try:
@@ -331,7 +331,7 @@ class ClienteHA:
             return "sin_confirmar"
         lista = next((l for l in salida.splitlines() if l.startswith("enviados:")), None)
         if lista is not None and lista[len("enviados:"):].split():
-            return "entregado"
+            return "sin_confirmar" if errores else "entregado"
         return "" if codigo not in (0, None) or errores else "sin_confirmar"
 
 

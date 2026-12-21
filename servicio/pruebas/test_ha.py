@@ -278,7 +278,8 @@ class ConHomeAssistantFalso(ConServicio):
         """Home Assistant contesta bien aunque el programa falle: hay que mirar lo que dice."""
         self.conectar()
         a = {"clave": "alarma:triggered", "titulo": "T", "cuerpo": "C", "categoria": "alarma", "urgente": True}
-        for programa, dicho in [({"stdout": "enviados: iPhone-1", "stderr": "iPad-2: 500", "returncode": 0}, "entregado"),
+        for programa, dicho in [({"stdout": "enviados: iPhone-1 iPad-2", "stderr": "", "returncode": 0}, "entregado"),
+                                ({"stdout": "enviados: iPhone-1", "stderr": "iPad-2: 500", "returncode": 0}, "sin_confirmar"),
                                 ({"stdout": "enviados:", "stderr": "iPhone-1: timed out", "returncode": 0}, ""),
                                 ({"stdout": "", "stderr": "falta apns.json", "returncode": 1}, ""),
                                 ({"stdout": "", "stderr": "", "returncode": 0}, "sin_confirmar"), (None, "sin_confirmar")]:
