@@ -216,18 +216,21 @@ class Memoria:
             self._conectado_desde = None
         return self._conectado_desde
 
-    def avisar(self, datos: dict) -> bool:
-        """Primero, directo a Apple. Si aquí no está preparado o no ha llegado a nadie, por Home Assistant, como siempre."""
+    def avisar(self, datos: dict) -> str:
+        """Primero, directo a Apple. Si aquí no está preparado, no ha llegado a nadie o ha fallado alguno, también por Home
+        Assistant, como siempre. «entregado» solo si consta que ha llegado a alguien y no ha fallado ninguno; «sin_confirmar»
+        si no se sabe o falta alguno; vacío si no ha salido. Los aparatos que Apple da de baja no cuentan como fallo."""
+        directo = {"enviados": []}
         try:
-            r = self.avisos.enviar(avisos_.aviso({"categoria": "ideas", "cuerpo": "", **datos}))
-            if r["enviados"] or not r["fallidos"]:
-                return True
+            directo = self.avisos.enviar(avisos_.aviso({"categoria": "ideas", "cuerpo": "", **datos}))
+            if directo["enviados"] and not directo["fallidos"]:
+                return "entregado"
         except Invalido:
-            return False
+            return ""
         except Exception as e:
             if not isinstance(e, avisos_.SinPreparar):
                 print(f"avisos: {type(e).__name__}", flush=True)
-        return self.conector.avisar(datos)
+        return self.conector.avisar(datos) or ("sin_confirmar" if directo["enviados"] else "")
 
     # ---------------------------------------------------------------- trabajo periódico
     def _copiar(self) -> None:

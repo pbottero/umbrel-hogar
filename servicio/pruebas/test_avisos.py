@@ -227,16 +227,36 @@ class QuienPuede(ConApple):
 
 
 class ElPropioCerebro(ConApple):
-    def test_directo_y_si_no_por_home_assistant(self):
+    AVISO = {"categoria": "seguridad", "clave": "sugerencia:1", "titulo": "Agua", "cuerpo": "x", "urgente": True}
+
+    def probar(self, por_ha: str, respuestas: dict | None = None, **cambios) -> tuple[str, int]:
+        """Qué dice `avisar` y cuántas veces ha tenido que ir por Home Assistant."""
+        self.apple.respuestas = {f"{n:064x}": [r] for n, r in (respuestas or {}).items()}
+        self.memoria.avisos._recientes = {}
+        with mock.patch.object(self.memoria.conector, "avisar", return_value=por_ha) as ha:
+            return self.memoria.avisar({**self.AVISO, **cambios}), ha.call_count
+
+    def test_entregado_solo_si_llega_a_todos(self):
+        self.apuntar(ficha(1, ""), ficha(2, ""))
+        self.assertEqual(self.probar(""), ("entregado", 0))             # llega aunque no quieran ideas
+        mal = (500, "InternalServerError")
+        for uno_mal, dicho in (("entregado", "entregado"), ("sin_confirmar", "sin_confirmar"), ("", "sin_confirmar")):
+            self.assertEqual(self.probar(uno_mal, {1: mal}), (dicho, 1))
+        for todos_mal in ("entregado", "sin_confirmar", ""):            # aquí no ha llegado a nadie: vale lo que diga el otro
+            self.assertEqual(self.probar(todos_mal, {1: mal, 2: mal}), (todos_mal, 1))
+
+    def test_sin_nadie_a_quien_mandar_no_cuenta_como_entregado(self):
+        self.assertEqual(self.probar(""), ("", 1))                      # ningún aparato apuntado
         self.apuntar(ficha(1, ""))
-        with mock.patch.object(self.memoria.conector, "avisar", return_value=True) as por_ha:
-            seguridad = {"categoria": "seguridad", "clave": "sugerencia:1", "titulo": "Agua", "cuerpo": "x", "urgente": True}
-            self.assertTrue(self.memoria.avisar(seguridad))             # llega aunque no quiera ideas
-            self.assertTrue(self.memoria.avisar({"clave": "sugerencia:2", "titulo": "Idea", "cuerpo": "x"}))
-            self.assertEqual((len(self.apple.vistos), por_ha.call_count), (1, 0))
-            self.apple.respuestas = {f"{1:064x}": [(500, "")]}
-            self.assertTrue(self.memoria.avisar({**seguridad, "cuerpo": "Sigue"}))
-            self.assertEqual(por_ha.call_count, 1)
+        self.assertEqual(self.probar("", categoria="ideas", urgente=False), ("", 1))     # apuntado, pero no le toca
+        self.assertEqual(self.apple.vistos, [])
+
+    def test_un_aparato_dado_de_baja_no_es_un_fallo(self):
+        self.apuntar(ficha(1), ficha(2))
+        self.assertEqual(self.probar("", {1: (410, "Unregistered")}), ("entregado", 0))
+        self.assertEqual(self.memoria.avisos.nombres(), ["iPhone-000002"])
+        self.assertEqual(self.probar("", {2: (400, "BadDeviceToken")}), ("", 1))         # era el último: no ha llegado a nadie
+        self.assertEqual(self.memoria.avisos.nombres(), [])
 
 
 class Reparto(unittest.TestCase):

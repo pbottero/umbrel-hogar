@@ -59,6 +59,7 @@ apunta por dónde se ha entrado, sigue el recorrido y avisa a los móviles, sin 
 - Lo visto y lo deducido van separados. Con el robot en marcha, el movimiento se marca como suyo.
 - El plano y los recorridos se quedan en el Umbrel. Se guardan los diez últimos, treinta días como mucho.
 - No toca la alarma ni ningún aparato: solo mira y avisa.
+- El aviso va como urgente y `/v1/alarma` dice si ha llegado (`aviso`): si no consta, la app lo manda también por su cuenta.
 
 ## Avisos a los móviles
 

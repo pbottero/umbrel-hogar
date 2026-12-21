@@ -280,6 +280,21 @@ class ConHomeAssistantFalso(ConServicio):
             self.assertTrue(self.memoria.conector.avisar({"categoria": categoria, "clave": "x", "titulo": "x", "cuerpo": "x"}))
         self.assertEqual([a["categoria"] for a in self.ha.avisos], ["red", "alarma", "ideas"])
 
+    def test_aviso_que_no_llega(self):
+        """Home Assistant contesta bien aunque el programa falle: hay que mirar lo que dice."""
+        self.conectar()
+        a = {"clave": "alarma:triggered", "titulo": "T", "cuerpo": "C", "categoria": "alarma", "urgente": True}
+        for programa, dicho in [({"stdout": "enviados: iPhone-1 iPad-2", "stderr": "", "returncode": 0}, "entregado"),
+                                ({"stdout": "enviados: iPhone-1", "stderr": "iPad-2: 500", "returncode": 0}, "sin_confirmar"),
+                                ({"stdout": "enviados:", "stderr": "iPhone-1: timed out", "returncode": 0}, ""),
+                                ({"stdout": "", "stderr": "falta apns.json", "returncode": 1}, ""),
+                                ({"stdout": "", "stderr": "", "returncode": 0}, "sin_confirmar"), (None, "sin_confirmar")]:
+            self.ha.programa = programa
+            self.assertEqual(self.memoria.avisar(a), dicho, programa)
+        self.assertEqual({(x["categoria"], x["urgente"]) for x in self.ha.avisos}, {("alarma", 1)})
+        with mock.patch.object(ha.ClienteHA, "_pedir", side_effect=ConnectionError):
+            self.assertEqual(self.memoria.avisar(a), "")
+
     def test_sensor_callado(self):
         self.conectar()
         self.ha.emitir("state_changed", {"entity_id": "sensor.temperatura_salon",
