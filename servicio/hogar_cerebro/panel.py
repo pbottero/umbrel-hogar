@@ -125,7 +125,7 @@ class Panel:
         guardada = self.m.config_ha.leer()
         return pagina.dibujar(
             self.m.estado(), zona=self.m.zona(), direccion=guardada[0] if guardada else None,
-            clave=self.m.clave_api.actual(), hogar=self.m.base.ajuste("app_ultimo"),
+            clave=self.m.clave_api.actual(), hogar=self.m.base.ajuste("hogar_visto"),
             puerto=int(self.m.ajustes.puerto_api), csrf=self._token(int(time.time() // 3600)),
             equipo=p.cabeceras.get("host", ""), mensaje=mensaje)
 

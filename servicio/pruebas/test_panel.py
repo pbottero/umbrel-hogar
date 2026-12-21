@@ -2,9 +2,11 @@ import http.client
 import re
 import socket
 import threading
+from unittest import mock
 from urllib.parse import urlencode
 
 from hogar_cerebro import panel, red
+from hogar_cerebro.servicio import Memoria
 
 from .base_prueba import ConServicio
 from .ha_falso import TOKEN
@@ -115,7 +117,11 @@ class Panel(ConServicio):
 
     def test_dice_si_hogar_ha_hablado(self):
         self.assertNotIn("Conectada", self.pedir("GET", "/")[2])
-        self.assertEqual(self.cliente.pedir("GET", "/")[0], 404)  # firmada: es Hogar, aunque la ruta no exista
+        # Firmada, pero desde dentro del contenedor: es la comprobación de salud, no Hogar.
+        self.assertEqual(self.cliente.pedir("GET", "/v1/estado")[0], 200)
+        self.assertNotIn("Conectada", self.pedir("GET", "/")[2])
+        with mock.patch.object(self.memoria, "app_vista", lambda ip: Memoria.app_vista(self.memoria, "192.168.1.20")):
+            self.assertEqual(self.cliente.pedir("GET", "/")[0], 404)  # firmada: es Hogar, aunque la ruta no exista
         self.assertIn("Conectada", self.pedir("GET", "/")[2])
 
     def test_el_nombre_del_equipo_no_mete_nada_en_la_pagina(self):
