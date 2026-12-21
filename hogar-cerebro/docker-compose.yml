@@ -6,7 +6,7 @@ services:
 
   servicio:
     # La huella la deja el flujo «Publicar imagen» en su resumen; se cambia con cada versión.
-    image: ghcr.io/pbottero/hogar-cerebro:1.1.0@sha256:ebe023348fc174fbee278daa53a0682978ba79e949124fa5c7362e757721d1df
+    image: ghcr.io/pbottero/hogar-cerebro:1.1.0@sha256:ab0bfa4f9e7d32b4dbd7c1a06c8c8d791e01ad4556e6feba75fc5f2f64540893
     user: "1000:1000"
     restart: on-failure
     init: true
