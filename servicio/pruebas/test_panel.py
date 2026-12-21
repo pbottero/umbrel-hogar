@@ -85,6 +85,45 @@ class Panel(ConServicio):
         # Un origen opaco (otra página con sandbox, por ejemplo) sigue fuera.
         self.assertEqual(self.pedir("POST", "/guardar", campos, {"Origin": "null"})[0], 403)
 
+    def test_icono(self):
+        con = http.client.HTTPConnection("127.0.0.1", self.puerto, timeout=5)
+        host = f"127.0.0.1:{self.puerto}"
+        con.request("GET", "/icono.png", headers={"Host": host, "X-Forwarded-For": "192.168.1.30", "X-Forwarded-Host": host})
+        r = con.getresponse()
+        self.assertEqual((r.status, r.getheader("Content-Type")), (200, "image/png"))
+        self.assertTrue(r.read().startswith(b"\x89PNG"))
+        con.close()
+        self.assertEqual(self.pedir("GET", "/icono.png", None, {"X-Forwarded-For": None})[0], 403)
+
+    def test_cada_estado_dice_que_hacer(self):
+        _, _, html = self.pedir("GET", "/")
+        self.assertIn("Falta conectar Home Assistant", html)
+        self.assertIn('value="http://host.docker.internal:8123"', html)  # ya puesta: solo falta el token
+        self.assertIn('href="http://127.0.0.1:8123/profile/security"', html)
+        self.assertNotIn("http-equiv", html)
+        self.memoria.config_ha.guardar("http://192.168.1.10:8123", TOKEN)
+        self.memoria.conector.estado = "sin configurar"
+        _, _, html = self.pedir("GET", "/?m=ok")
+        self.assertIn("Conectando con Home Assistant", html)
+        self.assertIn('http-equiv="refresh"', html)
+        for estado, texto in (("conectado", "Está aprendiendo de tu casa"), ("sin conexion", "No llega a Home Assistant"),
+                              ("sin permiso", "Home Assistant no acepta el token")):
+            self.memoria.conector.estado = estado
+            _, _, html = self.pedir("GET", "/")
+            self.assertIn(texto, html)
+            self.assertNotIn("http-equiv", html)  # no se recarga mientras alguien puede estar escribiendo
+
+    def test_dice_si_hogar_ha_hablado(self):
+        self.assertNotIn("Conectada", self.pedir("GET", "/")[2])
+        self.assertEqual(self.cliente.pedir("GET", "/")[0], 404)  # firmada: es Hogar, aunque la ruta no exista
+        self.assertIn("Conectada", self.pedir("GET", "/")[2])
+
+    def test_el_nombre_del_equipo_no_mete_nada_en_la_pagina(self):
+        malo = 'x"><b>:8470'
+        _, _, html = self.pedir("GET", "/", None, {"Host": malo, "X-Forwarded-Host": malo})
+        self.assertNotIn('x"><b>', html)
+        self.assertNotIn("profile/security", html)
+
     def test_direccion_mala(self):
         csrf = self.csrf()
         _, h, _ = self.pedir("POST", "/guardar", {"csrf": csrf, "direccion": "http://8.8.8.8:8123", "token": TOKEN})

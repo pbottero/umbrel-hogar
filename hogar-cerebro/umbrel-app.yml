@@ -2,9 +2,9 @@ manifestVersion: 1.1
 id: hogar-cerebro
 name: Cerebro de Hogar
 tagline: Aprende las costumbres de casa y propone ideas a la app Hogar
-icon: data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYgMjU2Ij48cmVjdCB3aWR0aD0iMjU2IiBoZWlnaHQ9IjI1NiIgcng9IjU2IiBmaWxsPSIjMGE3ZDVhIi8+PHBhdGggZD0iTTEyOCA0OCA0MCAxMjJoMjZ2ODJoMTI0di04MmgyNnoiIGZpbGw9IiNmZmYiLz48cGF0aCBkPSJNMTEwIDIwNHYtNDBoMzZ2NDAiIGZpbGw9IiMwYTdkNWEiLz48Y2lyY2xlIGN4PSIxMjgiIGN5PSIxNDAiIHI9IjEwIiBmaWxsPSIjZjBiNDI5Ii8+PHBhdGggZD0iTTExMSAxMjNhMjQgMjQgMCAwIDEgMzQgME0xMDEgMTEzYTM4IDM4IDAgMCAxIDU0IDAiIHN0cm9rZT0iIzBhN2Q1YSIgc3Ryb2tlLXdpZHRoPSI4IiBmaWxsPSJub25lIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48L3N2Zz4K
+icon: data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGQ9Ik0wIDBoMTAyNHYxMDI0SDB6IiBmaWxsPSIjZmZmIi8+PHBhdGggZD0iTTE4OC41IDU5NCA1MTIgMzA2LjUgODM1LjUgNTk0IiBmaWxsPSJub25lIiBzdHJva2U9IiNlODYzMmIiIHN0cm9rZS13aWR0aD0iMTAzIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cGF0aCBkPSJNNTEyIDUyNlE1MjggNjMxIDYzMyA2NDcgNTI4IDY2MyA1MTIgNzY4IDQ5NiA2NjMgMzkxIDY0NyA0OTYgNjMxIDUxMiA1MjZ6IiBmaWxsPSIjZTg2MzJiIi8+PC9zdmc+Cg==
 category: automation
-version: "1.0.1"
+version: "1.1.0"
 port: 8470
 description: >-
   Servicio para la app Hogar. Guarda, solo en este equipo, lo que pasa en casa (lo que cuentan Home Assistant
@@ -23,7 +23,7 @@ description: >-
 
   En esta página se conecta con Home Assistant. La app Hogar habla con el servicio por el puerto 8471, con la clave
   que enseña esta página.
-releaseNotes: "Arregla la página: al guardar la conexión con Home Assistant o cambiar la clave salía «Prohibido»."
+releaseNotes: "El icono de Hogar y página nueva, con el aspecto de la app: dice de un vistazo si todo funciona y explica paso a paso cómo conectar Home Assistant y Hogar."
 developer: pbottero
 website: https://github.com/pbottero/umbrel-hogar
 repo: https://github.com/pbottero/umbrel-hogar

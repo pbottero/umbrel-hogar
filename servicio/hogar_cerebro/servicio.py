@@ -31,6 +31,7 @@ class Memoria:
         self._cache_resumen: dict = {}
         self._cache_estado = (float("-inf"), {})
         self._purga_nonces = float("-inf")
+        self._app_apuntada = float("-inf")
         self.parar = threading.Event()
 
     # ---------------------------------------------------------------- zona horaria
@@ -56,6 +57,12 @@ class Memoria:
                 self._purga_nonces = time.monotonic()
             return c.execute("INSERT OR IGNORE INTO nonces(nonce, caduca) VALUES(?, ?)",
                              (nonce, ahora + 2 * (firma.MARGEN_S + 60) * 1000)).rowcount == 1
+
+    def app_vista(self) -> None:
+        """Apunta que Hogar ha hablado con la clave buena (lo enseña la página). Como mucho, una vez por minuto."""
+        if time.monotonic() - self._app_apuntada > 60:
+            self._app_apuntada = time.monotonic()
+            self.base.poner_ajuste("app_ultimo", tiempo.ahora_ms())
 
     def registros(self, cuerpo: dict) -> dict:
         if not isinstance(cuerpo, dict):
