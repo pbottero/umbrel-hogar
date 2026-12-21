@@ -7,7 +7,7 @@ import time
 from collections import Counter
 
 from . import almacen, base as base_, claves, config, firma, gestor as gestor_, modelo as modelo_
-from . import preferencias, resumen, tiempo, tls, vigia as vigia_
+from . import guardia as guardia_, preferencias, resumen, tiempo, tls, vigia as vigia_
 from .adguard import ConfiguracionAdGuard
 from .ha import Configuracion, Conector
 from .red import grupo_ip
@@ -32,6 +32,7 @@ class Memoria:
         self.gestor = gestor_.Gestor(self)
         self.config_adguard = ConfiguracionAdGuard(ajustes.datos)
         self.vigia = vigia_.Vigia(self, self.config_adguard)
+        self.guardia = guardia_.Guardia(self)
         self._conectado_desde: int | None = None
         self._cache_resumen: dict = {}
         self._cache_estado = (float("-inf"), {})
@@ -174,6 +175,7 @@ class Memoria:
             self.base.vaciar_wal()
             self.base.borrar_copias(self.ajustes.carpeta_copias)
             if tipo == "todo":
+                self.guardia.olvidar()
                 for clave in ("copia", "red_confirmado", "red_desde", "red_resumen"):
                     self.base.poner_ajuste(clave, None)
         if tipo != "todo":  # con «todo» no queda nada que copiar

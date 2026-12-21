@@ -4,18 +4,19 @@ import re
 import threading
 from urllib.parse import parse_qsl
 
-from . import firma, validacion, vigia
+from . import firma, guardia, validacion, vigia
 from .ha import SinPermiso
 from .red import Peticion, Respuesta, Rechazo, error, json_respuesta
 
-MAX_CUERPO = {"/v1/registros": 2 * 1024 * 1024, "/v1/catalogo": 1024 * 1024}
+MAX_CUERPO = {"/v1/registros": 2 * 1024 * 1024, "/v1/catalogo": 1024 * 1024, "/v1/alarma/plano": 256 * 1024}
 MAX_CUERPO_PEQUENO = 16 * 1024
 _RESPUESTA = re.compile(r"^/v1/sugerencias/([0-9a-fA-F-]{36})/respuesta$")
 _PREFERENCIA = re.compile(r"^/v1/sugerencias/([0-9a-fA-F-]{36})/preferencia$")
 RUTAS = {"/v1/registros": "POST", "/v1/catalogo": "PUT", "/v1/sugerencias": "GET", "/v1/resumen": "GET",
          "/v1/estado": "GET", "/v1/borrar": "POST", "/v1/preferencias": "GET", "/v1/preferencias/quitar": "POST",
          "/v1/red": "GET", "/v1/red/aparato": "GET", "/v1/red/servicios": "GET", "/v1/red/aparatos": "POST",
-         "/v1/red/normal": "POST", "/v1/red/bloquear": "POST"}
+         "/v1/red/normal": "POST", "/v1/red/bloquear": "POST",
+         "/v1/alarma": "GET", "/v1/alarma/plano": "PUT"}
 
 
 class Api:
@@ -98,7 +99,12 @@ class Api:
                 return (200, ficha) if ficha else (404, {"error": "no existe"})
             if p.ruta == "/v1/red/servicios":
                 return 200, {"servicios": self.m.vigia.servicios()}
+            if p.ruta == "/v1/alarma":
+                return 200, self.m.guardia.estado()
             datos = validacion.leer_json(cuerpo)
+            if p.ruta == "/v1/alarma/plano":
+                self.m.guardia.configurar(guardia.validar(datos))
+                return 200, self.m.guardia.estado()
             if p.ruta == "/v1/red/aparatos":
                 self.m.vigia.configurar(validacion.red_aparatos(datos))
                 return 200, self.m.vigia.lista()

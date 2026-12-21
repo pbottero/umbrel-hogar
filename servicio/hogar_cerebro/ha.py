@@ -401,6 +401,7 @@ class Conector(threading.Thread):
                 self._clases[e["entity_id"]] = e.get("attributes") or {}
 
     def _estado_inicial(self, estados: list) -> None:
+        self.memoria.guardia.inicial(estados)
         for e in estados:
             if isinstance(e, dict) and isinstance(e.get("entity_id"), str):
                 self._previos[e["entity_id"]] = casa_ha.valor(e)
@@ -415,7 +416,15 @@ class Conector(threading.Thread):
         elif tipo == "script_started":
             self.contextos.apuntar(contexto.get("id"), "rutina", datos.get("name"))
         elif tipo == "state_changed" and isinstance(datos.get("new_state"), dict):
+            self._guardia(datos["new_state"])
             self.procesar(datos["new_state"], datos.get("old_state"), contexto)
+
+    def _guardia(self, nuevo: dict) -> None:
+        """Lo primero, y sin que un fallo suyo corte el flujo."""
+        try:
+            self.memoria.guardia.ver(nuevo)
+        except Exception as e:
+            print(f"guardia: error interno ({type(e).__name__})", flush=True)
 
     def procesar(self, nuevo: dict, viejo: dict | None, contexto: dict | None) -> None:
         entidad = nuevo.get("entity_id")

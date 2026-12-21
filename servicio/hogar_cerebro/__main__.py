@@ -26,6 +26,7 @@ def main() -> int:
              threading.Thread(target=servidor_panel.serve_forever, name="panel", daemon=True),
              threading.Thread(target=memoria.bucle, name="motor", daemon=True), memoria.conector]
     hilos.append(memoria.vigia)
+    hilos.append(threading.Thread(target=memoria.guardia.bucle, name="guardia", daemon=True))
     if memoria.modelo:
         hilos.append(memoria.modelo)
     for h in hilos:
