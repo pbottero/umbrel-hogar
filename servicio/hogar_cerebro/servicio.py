@@ -9,6 +9,7 @@ from collections import Counter
 from . import almacen, base as base_, claves, config, firma, gestor as gestor_, modelo as modelo_
 from . import preferencias, resumen, tiempo, tls
 from .ha import Configuracion, Conector
+from .red import grupo_ip
 from .validacion import Invalido, registro as validar_registro, medida as validar_medida
 
 HORA_NOCHE = 3 * 60 + 30
@@ -59,11 +60,15 @@ class Memoria:
             return c.execute("INSERT OR IGNORE INTO nonces(nonce, caduca) VALUES(?, ?)",
                              (nonce, ahora + 2 * (firma.MARGEN_S + 60) * 1000)).rowcount == 1
 
-    def app_vista(self) -> None:
-        """Apunta que Hogar ha hablado con la clave buena (lo enseña la página). Como mucho, una vez por minuto."""
+    def app_vista(self, ip: str) -> None:
+        """Apunta que Hogar ha hablado con la clave buena (lo enseña la página). Como mucho, una vez por minuto.
+
+        Lo que llega de dentro del contenedor no es Hogar: es la comprobación de salud, que también firma."""
+        if grupo_ip(ip).startswith("127."):
+            return
         if time.monotonic() - self._app_apuntada > 60:
             self._app_apuntada = time.monotonic()
-            self.base.poner_ajuste("app_ultimo", tiempo.ahora_ms())
+            self.base.poner_ajuste("hogar_visto", tiempo.ahora_ms())
 
     def registros(self, cuerpo: dict) -> dict:
         if not isinstance(cuerpo, dict):
