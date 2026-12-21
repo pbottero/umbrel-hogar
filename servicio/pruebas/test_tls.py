@@ -100,7 +100,7 @@ class Https(ConServicio):
     def test_intermediario_que_reenvia_no_se_fija(self):
         # Un intermediario que reenvía la respuesta firmada enseña su propio certificado: no coincide.
         self.memoria.certificado = "ab" * 32
-        self.memoria._cache_estado = (0.0, {})
+        self.memoria._cache_estado = (float("-inf"), {})
         c = ClienteFijado("127.0.0.1", self.puerto, self.clave)
         with self.assertRaises(ErrorDeFijado):
             c.pedir("GET", "/v1/estado")

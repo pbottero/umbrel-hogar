@@ -29,8 +29,8 @@ class Memoria:
         self.gestor = gestor_.Gestor(self)
         self._conectado_desde: int | None = None
         self._cache_resumen: dict = {}
-        self._cache_estado = (0.0, {})
-        self._purga_nonces = 0.0
+        self._cache_estado = (float("-inf"), {})
+        self._purga_nonces = float("-inf")
         self.parar = threading.Event()
 
     # ---------------------------------------------------------------- zona horaria
@@ -141,7 +141,7 @@ class Memoria:
             with self.base.escribir() as c:
                 n = almacen.borrar(c, tipo, valor, self.zona())
             self._cache_resumen.clear()
-            self._cache_estado = (0.0, {})
+            self._cache_estado = (float("-inf"), {})
             # Las copias guardaban lo borrado: se quitan todas.
             self.base.vaciar_wal()
             self.base.borrar_copias(self.ajustes.carpeta_copias)

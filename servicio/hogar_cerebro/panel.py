@@ -55,7 +55,7 @@ def pasarelas() -> set[str]:
 def permitidas(ajuste: str):
     fijas = {x.strip() for x in ajuste.split(",") if x.strip() and x.strip() != "pasarela"}
     usa_pasarela = "pasarela" in ajuste
-    cache = {"t": 0.0, "ips": set()}
+    cache = {"t": float("-inf"), "ips": set()}
 
     def permitida(ip: str) -> bool:
         if ip in fijas:
