@@ -67,7 +67,7 @@ class FirmaEnLaApi(ConServicio):
         try:
             with self.memoria.base.escribir() as c:
                 c.execute("INSERT INTO nonces(nonce, caduca) VALUES('viejo', 1)")
-            self.memoria._purga_nonces = 0.0  # como si hubiera pasado el rato
+            self.memoria._purga_nonces = float("-inf")  # como si hubiera pasado el rato
             self.assertTrue(self.memoria.nonce_nuevo("e" * 32))
             self.assertFalse(self.memoria.nonce_nuevo("e" * 32))
             for _ in range(20):
