@@ -336,7 +336,8 @@ def borrar(c, tipo: str, valor, zona_casa) -> int:
     if tipo == "todo":
         n = c.execute("SELECT (SELECT COUNT(*) FROM registros) + (SELECT COUNT(*) FROM medidas)").fetchone()[0]
         for tabla in ("registros", "medidas", "estados", "catalogos", "rutinas", "modelos", "sugerencias",
-                      "silencios", "textos", "aparatos", "sujetos", "preferencias"):
+                      "silencios", "textos", "aparatos", "sujetos", "preferencias", "red_horas", "red_destinos",
+                      "red_presencia", "red_avisos", "red_aparatos"):
             c.execute(f"DELETE FROM {tabla}")  # nombres fijos, no vienen de fuera
         return n
     claves, nombres = set(), set()
@@ -346,6 +347,8 @@ def borrar(c, tipo: str, valor, zona_casa) -> int:
         siguiente = tiempo.inicio_dia_ms(d + timedelta(days=1), zona_casa)  # el día puede durar 23 o 25 h
         n = c.execute("DELETE FROM registros WHERE dia=?", (valor,)).rowcount
         n += c.execute("DELETE FROM medidas WHERE hora >= ? AND hora < ?", (desde, siguiente)).rowcount
+        for tabla in ("red_horas", "red_presencia", "red_avisos"):
+            n += c.execute(f"DELETE FROM {tabla} WHERE hora >= ? AND hora < ?", (desde, siguiente)).rowcount
     elif tipo == "aparato":
         tocados = {s for s, in c.execute("SELECT DISTINCT sujeto FROM registros WHERE aparato=? AND sujeto IS NOT NULL",
                                           (valor,))}

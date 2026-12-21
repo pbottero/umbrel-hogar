@@ -54,6 +54,23 @@ MIGRACIONES = [
         id TEXT PRIMARY KEY, hora INTEGER NOT NULL, partes TEXT NOT NULL, cuerpo TEXT NOT NULL,
         titulo TEXT NOT NULL, nota TEXT, aparato TEXT, persona TEXT) WITHOUT ROWID;
     """,
+    # 3 (1.3.0): qué hace cada aparato de la red (AdGuard). Solo resúmenes por hora, 90 días
+    """
+    CREATE TABLE red_aparatos(
+        id TEXT PRIMARY KEY, nombre TEXT NOT NULL, ip TEXT, tipo TEXT NOT NULL, vigilado INTEGER NOT NULL,
+        protegido INTEGER NOT NULL, cursor INTEGER, desde INTEGER) WITHOUT ROWID;
+    CREATE TABLE red_horas(
+        aparato TEXT NOT NULL, hora INTEGER NOT NULL, dominio TEXT NOT NULL, consultas INTEGER NOT NULL,
+        bloqueadas INTEGER NOT NULL, PRIMARY KEY(aparato, hora, dominio)) WITHOUT ROWID;
+    CREATE TABLE red_destinos(
+        aparato TEXT NOT NULL, dominio TEXT NOT NULL, primera INTEGER NOT NULL, ultima INTEGER NOT NULL,
+        amenaza INTEGER, normal INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(aparato, dominio)) WITHOUT ROWID;
+    CREATE TABLE red_presencia(aparato TEXT NOT NULL, hora INTEGER NOT NULL, PRIMARY KEY(aparato, hora)) WITHOUT ROWID;
+    CREATE TABLE red_avisos(
+        n INTEGER PRIMARY KEY AUTOINCREMENT, aparato TEXT NOT NULL, tipo TEXT NOT NULL, dominio TEXT NOT NULL,
+        hora INTEGER NOT NULL, datos TEXT NOT NULL, estado TEXT NOT NULL, avisado INTEGER);
+    CREATE INDEX red_avisos_aparato ON red_avisos(aparato, tipo, dominio);
+    """,
 ]
 
 

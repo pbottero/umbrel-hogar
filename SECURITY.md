@@ -19,6 +19,9 @@ pestaña Security de este repositorio (aviso privado de GitHub).
   otro equipo, ese tráfico va sin cifrar por la red de casa; con `host.docker.internal` no sale del Umbrel.
 - De Home Assistant solo se lee; la única escritura posible es `shell_command.hogar_enviar`. Solo se conecta a
   direcciones de la red de casa y no sigue redirecciones.
+- De AdGuard Home solo se leen los equipos, las reglas, los servicios y las consultas de un equipo concreto por su IP;
+  solo se escriben las reglas propias y la ficha de un equipo, por orden firmada de la app. Lo protegido (router,
+  servidor y lo que se marque) no se puede bloquear, y eso lo comprueba el servicio, no solo la app.
 - Contenedores sin root, de solo lectura, sin capacidades y con límites de memoria (sin intercambio) y procesos.
   El del modelo no tiene puertos ni salida a internet.
 - Acciones de GitHub e imágenes de terceros fijadas por su huella; la imagen propia se fija en cuanto se publica
@@ -36,7 +39,11 @@ pestaña Security de este repositorio (aviso privado de GitHub).
   quien ejecute código dentro del contenedor podría usarlo. Conviene crear un usuario administrador propio para
   este servicio, para poder retirarle el token y ver lo que hace en el registro de Home Assistant. El token se
   guarda en `data/home-assistant.json` (600) y entra en las copias de seguridad de Umbrel.
-- **Nada se borra solo con el paso del tiempo** (salvo el texto de la voz, a los 90 días). La página y
+- **La contraseña de AdGuard lo puede todo en AdGuard.** No tiene usuarios limitados. Se guarda en
+  `data/adguard.json` (600), entra en las copias de Umbrel y no se vuelve a enseñar. Este código solo usa las rutas de
+  arriba, pero quien ejecute código dentro del contenedor podría usarla para más.
+- **Nada se borra solo con el paso del tiempo** (salvo el texto de la voz y lo de la red, a los 90 días; dejar de
+  mirar un aparato borra lo suyo). La página y
   `/v1/estado` dicen cuánto ocupan los datos y cuánto espacio queda.
 - **Borrar** una persona, un aparato o un día lo quita de la base y de las copias propias del servicio. Las copias
   de seguridad que haga Umbrel por su cuenta no se tocan.

@@ -4,7 +4,8 @@ import re
 import threading
 from urllib.parse import parse_qsl
 
-from . import firma, validacion
+from . import firma, validacion, vigia
+from .ha import SinPermiso
 from .red import Peticion, Respuesta, Rechazo, error, json_respuesta
 
 MAX_CUERPO = {"/v1/registros": 2 * 1024 * 1024, "/v1/catalogo": 1024 * 1024}
@@ -12,7 +13,9 @@ MAX_CUERPO_PEQUENO = 16 * 1024
 _RESPUESTA = re.compile(r"^/v1/sugerencias/([0-9a-fA-F-]{36})/respuesta$")
 _PREFERENCIA = re.compile(r"^/v1/sugerencias/([0-9a-fA-F-]{36})/preferencia$")
 RUTAS = {"/v1/registros": "POST", "/v1/catalogo": "PUT", "/v1/sugerencias": "GET", "/v1/resumen": "GET",
-         "/v1/estado": "GET", "/v1/borrar": "POST", "/v1/preferencias": "GET", "/v1/preferencias/quitar": "POST"}
+         "/v1/estado": "GET", "/v1/borrar": "POST", "/v1/preferencias": "GET", "/v1/preferencias/quitar": "POST",
+         "/v1/red": "GET", "/v1/red/aparato": "GET", "/v1/red/servicios": "GET", "/v1/red/aparatos": "POST",
+         "/v1/red/normal": "POST", "/v1/red/bloquear": "POST"}
 
 
 class Api:
@@ -85,7 +88,26 @@ class Api:
                 return 200, self.m.resumen(int(dias))
             if p.ruta == "/v1/preferencias":
                 return 200, self.m.preferencias()
+            if p.ruta == "/v1/red":
+                return 200, self.m.vigia.lista()
+            if p.ruta == "/v1/red/aparato":
+                dias = consulta.get("dias", "7")
+                if dias not in ("1", "7", "30"):
+                    return 400, {"error": "dias no válido"}
+                ficha = self.m.vigia.ficha(vigia.id_valido(consulta.get("id")), int(dias))
+                return (200, ficha) if ficha else (404, {"error": "no existe"})
+            if p.ruta == "/v1/red/servicios":
+                return 200, {"servicios": self.m.vigia.servicios()}
             datos = validacion.leer_json(cuerpo)
+            if p.ruta == "/v1/red/aparatos":
+                self.m.vigia.configurar(validacion.red_aparatos(datos))
+                return 200, self.m.vigia.lista()
+            if p.ruta == "/v1/red/normal":
+                n = validacion.entero(validacion.objeto(datos, "aviso", True).get("n"), 1, 2**53, "n")
+                return (200, {}) if self.m.vigia.es_normal(n) else (404, {"error": "no existe"})
+            if p.ruta == "/v1/red/bloquear":
+                self.m.vigia.bloquear(*validacion.red_bloqueo(datos))
+                return 200, {}
             if p.ruta == "/v1/registros":
                 return 200, self.m.registros(datos)
             if p.ruta == "/v1/catalogo":
@@ -102,6 +124,11 @@ class Api:
             if not self.m.responder(m.group(1).lower(), r):
                 return 404, {"error": "no existe"}
             return 200, {}
+        except vigia.NoSePuede as e:
+            return 409, {"error": str(e)}
+        except SinPermiso:
+            self.m.vigia.estado = "sin permiso"
+            return 409, {"error": "sin permiso"}
         except validacion.Invalido as e:
             return 400, {"error": str(e)[:80]}
         except ValueError:
