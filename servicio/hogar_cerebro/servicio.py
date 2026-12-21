@@ -164,6 +164,14 @@ class Memoria:
         except OSError:
             return 0
 
+    def quitar_plano(self) -> None:
+        # Las copias también lo llevaban: se quitan y se hace una nueva.
+        with self.base.cerrojo_copia:
+            self.guardia.quitar_plano()
+            self.base.vaciar_wal()
+            self.base.borrar_copias(self.ajustes.carpeta_copias)
+        threading.Thread(target=self._copiar, daemon=True, name="copia").start()
+
     def borrar(self, tipo: str, valor) -> dict:
         # Con el cerrojo de las copias: si la de la noche estaba a medias, termina antes y se quita aquí.
         with self.base.cerrojo_copia:

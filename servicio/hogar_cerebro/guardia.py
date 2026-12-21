@@ -60,6 +60,10 @@ def _lista(v, maximo: int, que: str) -> list:
     return v
 
 
+class Sonando(Exception):
+    """Con la alarma sonando no se deja de vigilar."""
+
+
 def validar(d) -> dict:
     """Deja solo lo conocido. Lo que no cuadra se rechaza entero: un plano a medias engañaría."""
     if not isinstance(d, dict):
@@ -241,6 +245,7 @@ class Guardia:
     def configurar(self, plano: dict) -> None:
         with self._cerrojo:
             self.base.poner_ajuste("alarma_plano", plano)
+            self.base.poner_ajuste("alarma_plano_quitado", None)
             self._cargar()
             self._pistas.clear()
         threading.Thread(target=self._preguntar, daemon=True, name="guardia-estados").start()
@@ -255,7 +260,20 @@ class Guardia:
         except Exception as e:
             print(f"guardia: sin estados ({type(e).__name__})", flush=True)
 
+    def quitar_plano(self) -> None:
+        """Deja de vigilar y olvida la casa. Queda apuntado, para que un aparato de la app no lo vuelva a mandar solo."""
+        with self._cerrojo:
+            if self.informe is not None:
+                raise Sonando("está sonando la alarma")
+            self.base.poner_ajuste("alarma_plano", None)
+            self.base.poner_ajuste("alarma_plano_quitado", True)
+            self._cargar()
+            for lo_visto in (self._pistas, self._estados, self._recientes):
+                lo_visto.clear()
+            self._puesta_desde = None
+
     def olvidar(self) -> None:
+        """Con «borrar todo» se van los recorridos. El plano se queda: sin él no habría vigilancia."""
         with self._cerrojo:
             self.base.poner_ajuste("alarma_informes", None)
             self._cargar()
@@ -478,7 +496,8 @@ class Guardia:
                      "conocido": all(e in self._estados for e in ([s["entidad"]] if s["tipo"] == "movimiento" else s["objetivos"][0]))}
                     for s in (self.plano or {}).get("sensores", [])]
             vivas = [[round(p["x"], 2), round(p["y"], 2)] for p in self._pistas.values() if p["perdida"] is None]
-            return {"configurada": self.plano is not None, "sonando": self.informe is not None,
+            return {"configurada": self.plano is not None, "quitado": bool(self.base.ajuste("alarma_plano_quitado")),
+                    "sonando": self.informe is not None,
                     "alarma_conocida": bool(self.plano) and self._vale(self.plano["alarma"]) is not None,
                     "sensores": ojos, "ahora": vivas if self.informe else [],
                     "informes": [{**i, "frase": frase(i)} for i in self.informes]}

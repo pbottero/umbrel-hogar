@@ -103,6 +103,9 @@ class Api:
                 return 200, self.m.guardia.estado()
             datos = validacion.leer_json(cuerpo)
             if p.ruta == "/v1/alarma/plano":
+                if datos == {"quitar": True}:
+                    self.m.quitar_plano()
+                    return 200, self.m.guardia.estado()
                 self.m.guardia.configurar(guardia.validar(datos))
                 return 200, self.m.guardia.estado()
             if p.ruta == "/v1/red/aparatos":
@@ -130,7 +133,7 @@ class Api:
             if not self.m.responder(m.group(1).lower(), r):
                 return 404, {"error": "no existe"}
             return 200, {}
-        except vigia.NoSePuede as e:
+        except (vigia.NoSePuede, guardia.Sonando) as e:
             return 409, {"error": str(e)}
         except SinPermiso:
             self.m.vigia.estado = "sin permiso"

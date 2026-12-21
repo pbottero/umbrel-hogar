@@ -303,6 +303,31 @@ class ElPlano(ConServicio):
         codigo, _, _ = self.cliente.pedir("PUT", "/v1/alarma/plano", con(alarma="x"))
         self.assertEqual(codigo, 400)
 
+    def test_quitar_el_plano(self):
+        self.memoria.avisar = lambda d: True
+        ver = lambda v: self.memoria.guardia.ver({"entity_id": "input_boolean.alarma", "state": v})
+        quitar = lambda: self.cliente.pedir("PUT", "/v1/alarma/plano", {"quitar": True})
+        self.cliente.pedir("PUT", "/v1/alarma/plano", PLANO)
+        ver("on")
+        self.assertEqual(quitar()[0], 409)          # sonando no se deja de vigilar
+        self.assertTrue(self.memoria.guardia.estado()["configurada"])
+        ver("off")
+        self.memoria.base.copiar(self.memoria.ajustes.carpeta_copias)
+        viejas = set(self.memoria.ajustes.carpeta_copias.glob("*.sqlite"))
+        codigo, datos, _ = quitar()
+        self.assertEqual((codigo, datos["configurada"], datos["quitado"], datos["sensores"]), (200, False, True, []))
+        self.assertEqual(len(datos["informes"]), 1)  # los recorridos van con «borrar todo»
+        self.assertFalse(viejas & set(self.memoria.ajustes.carpeta_copias.glob("*.sqlite")))
+        ver("on")
+        self.assertFalse(self.memoria.guardia.estado()["sonando"])
+        self.assertIsNone(self.memoria.base.ajuste("alarma_plano"))
+        self.assertFalse(self.cliente.pedir("PUT", "/v1/alarma/plano", PLANO)[1]["quitado"])
+
+    def test_borrar_todo_conserva_el_plano(self):
+        self.memoria.guardia.configurar(guardia.validar(PLANO))
+        self.assertEqual(self.cliente.pedir("POST", "/v1/borrar", {"confirmar": "BORRAR", "todo": True})[0], 200)
+        self.assertTrue(self.memoria.guardia.estado()["configurada"])
+
     def test_borrar_todo_quita_los_recorridos(self):
         self.memoria.avisar = lambda d: True
         self.memoria.guardia.configurar(guardia.validar(PLANO))
