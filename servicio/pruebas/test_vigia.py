@@ -249,6 +249,16 @@ class Frenar(ConAdGuard):
         self.assertEqual(self.pedir(TELE, False, dominio="samsungads.com")[0], 200)
         self.assertEqual(self.ad.reglas, antes)
 
+    def test_ocupado_leyendo_dice_que_no_y_no_se_aplica_despues(self):
+        self.casa(TELE)
+        reglas = list(self.ad.reglas)
+        with mock.patch.object(vigia, "ESPERA_BLOQUEO", 0.05), self.v._cerrojo:
+            with self.assertRaisesRegex(vigia.NoSePuede, "ocupado"):
+                self.v.bloquear(TELE, "cdn.samsungcloud.com", None, True)
+        self.assertEqual(self.ad.reglas, reglas)
+        self.v.bloquear(TELE, "cdn.samsungcloud.com", None, True)   # y al terminar, sí
+        self.assertNotEqual(self.ad.reglas, reglas)
+
     def test_servicio_conserva_la_ficha_y_lo_general(self):
         self.casa(TELE)
         original = dict(next(c for c in self.ad.clientes if c["name"] == "Tele del salón"))
