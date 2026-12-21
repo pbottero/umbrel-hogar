@@ -28,5 +28,9 @@ class ConServicio(unittest.TestCase):
         if self.con_api:
             self.servidor.shutdown()
             self.servidor.server_close()
+        # Un borrado deja una copia haciéndose aparte: si no se espera, escribe en la carpeta mientras se quita.
+        for h in threading.enumerate():
+            if h.name == "copia":
+                h.join(10)
         self.memoria.base.cerrar()
         self._tmp.cleanup()
