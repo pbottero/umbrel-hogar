@@ -26,7 +26,8 @@ CABECERAS = {
     "Content-Type": "text/html; charset=utf-8",
     "Content-Security-Policy": f"default-src 'none'; style-src 'sha256-{_HASH_CSS}'; form-action 'self'; "
                                "frame-ancestors 'none'; base-uri 'none'",
-    "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer", "Cross-Origin-Opener-Policy": "same-origin",
+    # «same-origin» y no «no-referrer»: con esa, el navegador manda «Origin: null» al guardar y se rechazaría lo propio.
+    "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin", "Cross-Origin-Opener-Policy": "same-origin",
     "Cross-Origin-Resource-Policy": "same-origin", "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
 }
 MENSAJES = {"ok": ("Guardado.", False), "quitado": ("Conexión quitada.", False),

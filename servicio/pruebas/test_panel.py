@@ -71,6 +71,20 @@ class Panel(ConServicio):
         self.assertEqual(self.pedir("POST", "/guardar", {**campos, "csrf": csrf}, {"Origin": "http://malo.example"})[0], 403)
         self.assertIsNone(self.memoria.config_ha.leer())
 
+    def test_guardar_como_lo_manda_un_navegador(self):
+        # Por http no hay Sec-Fetch-Site, y lo que va en Origin lo decide la Referrer-Policy de la página:
+        # con «no-referrer», los formularios salen con «Origin: null», aunque sean de la propia página.
+        _, h, _ = self.pedir("GET", "/")
+        self.assertEqual(h["Referrer-Policy"], "same-origin")
+        origen = {"Origin": f"http://127.0.0.1:{self.puerto}"}
+        campos = {"csrf": self.csrf(), "direccion": "http://192.168.1.10:8123", "token": TOKEN}
+        codigo, h, _ = self.pedir("POST", "/guardar", campos, origen)
+        self.assertEqual((codigo, h["Location"]), (303, "/?m=ok"))
+        self.assertEqual(self.pedir("POST", "/clave", {"csrf": self.csrf()}, origen)[0], 303)
+        self.assertEqual(self.pedir("POST", "/quitar", {"csrf": self.csrf()}, origen)[0], 303)
+        # Un origen opaco (otra página con sandbox, por ejemplo) sigue fuera.
+        self.assertEqual(self.pedir("POST", "/guardar", campos, {"Origin": "null"})[0], 403)
+
     def test_direccion_mala(self):
         csrf = self.csrf()
         _, h, _ = self.pedir("POST", "/guardar", {"csrf": csrf, "direccion": "http://8.8.8.8:8123", "token": TOKEN})
