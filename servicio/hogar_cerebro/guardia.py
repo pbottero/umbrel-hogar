@@ -309,7 +309,7 @@ class Guardia:
         if valor in ("on", "triggered") and self.informe is None:
             desde = max(ahora - ANTES_MS, self._puesta_desde or 0, *(i["fin"] or 0 for i in self.informes), 0)
             self.informe = {"id": str(uuid.uuid4()), "desde": ahora, "fin": None, "pasos": [], "ruta": [], "puede": [],
-                            "fuera": False, "seguro": False}
+                            "fuera": False, "seguro": False, "aviso": None}
             self.informes.insert(0, self.informe)
             for paso in [p for p in self._recientes if p["desde"] >= desde]:
                 self.informe["pasos"].append(dict(paso))
@@ -451,13 +451,20 @@ class Guardia:
             return
         self._mandando, self._dicho_en = True, time.monotonic()
         # Fuera del hilo que escucha: mandar el aviso no puede retrasar lo siguiente que pase.
-        threading.Thread(target=self._mandar, args=(texto,), daemon=True, name="guardia-aviso").start()
+        threading.Thread(target=self._mandar, args=(i, texto), daemon=True, name="guardia-aviso").start()
 
-    def _mandar(self, texto: str) -> None:
+    def _mandar(self, informe: dict, texto: str) -> None:
+        """`aviso` dice cómo fue el último: si no consta que ha llegado, la app lo manda también por su cuenta."""
+        aviso = "fallo"
         try:
-            if self.m.avisar({"categoria": "alarma", "clave": CLAVE_AVISO, "titulo": "¡Ha saltado la alarma!", "cuerpo": texto}):
+            dicho = self.m.avisar({"categoria": "alarma", "clave": CLAVE_AVISO, "titulo": "¡Ha saltado la alarma!",
+                                   "cuerpo": texto, "urgente": True})
+            if dicho:
                 self._dicho = texto   # si falla, `latido` lo reintenta
+                aviso = "sin_confirmar" if dicho == "sin_confirmar" else "entregado"
         finally:
+            with self._cerrojo:
+                informe["aviso"] = aviso
             self._mandando = False
 
     def estado(self) -> dict:

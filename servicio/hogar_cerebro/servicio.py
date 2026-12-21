@@ -214,7 +214,8 @@ class Memoria:
             self._conectado_desde = None
         return self._conectado_desde
 
-    def avisar(self, datos: dict) -> bool:
+    def avisar(self, datos: dict) -> str | bool:
+        """Vacío si no ha salido; «entregado» (o True) si ha llegado a Apple; «sin_confirmar» si no se sabe."""
         return self.conector.avisar(datos)
 
     # ---------------------------------------------------------------- trabajo periódico

@@ -149,6 +149,27 @@ class ConMovimiento(Base):
         self.assertEqual(len(self.avisos), 1)
         self.assertEqual(self.avisos[0]["clave"], "alarma:triggered")
 
+    def test_dice_si_el_aviso_ha_llegado(self):
+        for dicho, aviso, veces in [("", "fallo", 2), ("sin_confirmar", "sin_confirmar", 1), ("entregado", "entregado", 1), (True, "entregado", 1)]:
+            with self.subTest(dicho):
+                avisos = []
+                self.memoria.avisar = lambda d: avisos.append(d) or dicho
+                self.salta()
+                self._quieta(lambda: self.i["aviso"])
+                self.assertEqual((self.g.estado()["informes"][0]["aviso"], avisos[0]["urgente"]), (aviso, True))
+                # Pasado el rato, solo se repite el que no salió.
+                self.g._dicho_en -= guardia.AVISO_S + 1
+                self.espera(1)
+                self._quieta(lambda: len(avisos) == veces)
+                self.assertEqual(len(avisos), veces)
+                self.pasa("input_boolean.alarma", "off")
+
+    def _quieta(self, ya):
+        for _ in range(100):
+            if ya() and not self.g._mandando:
+                return
+            time.sleep(0.01)
+
     def test_solo_diez_y_treinta_dias(self):
         for _ in range(14):
             self.salta()
