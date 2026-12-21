@@ -4,7 +4,7 @@ import hashlib
 import hmac
 import threading
 
-from hogar_memoria import api, firma, modelo, red
+from hogar_cerebro import api, firma, modelo, red
 
 from .ayuda import CLAVE, Cliente, ajustes
 from .base_prueba import ConServicio
@@ -29,7 +29,7 @@ class ClaveCambiable(ConServicio):
         sal = (self.carpeta / "sal").read_text().strip()
         self.assertRegex(sal, r"^[0-9a-f]{64}$")
         self.assertEqual(oct((self.carpeta / "sal").stat().st_mode & 0o777), "0o600")
-        esperada = hmac.new(CLAVE.encode(), f"hogar-memoria|{sal}".encode(), hashlib.sha256).hexdigest()
+        esperada = hmac.new(CLAVE.encode(), f"hogar-cerebro|{sal}".encode(), hashlib.sha256).hexdigest()
         self.assertEqual(self.memoria.clave_api.actual(), esperada)
         self.assertNotEqual(esperada, CLAVE)
         # La contraseña de Umbrel ya no sirve como clave de la API.
@@ -38,7 +38,7 @@ class ClaveCambiable(ConServicio):
 
     def test_la_misma_tras_reiniciar(self):
         antes = self.memoria.clave_api.actual()
-        from hogar_memoria import claves
+        from hogar_cerebro import claves
         self.assertEqual(claves.ClaveApi(CLAVE, self.carpeta).actual(), antes)
 
     def test_cambiar_invalida_la_anterior_en_el_acto(self):

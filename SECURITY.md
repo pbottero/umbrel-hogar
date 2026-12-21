@@ -43,9 +43,9 @@ pestaña Security de este repositorio (aviso privado de GitHub).
 
 ## Publicar
 
-1. Etiquetar `vX.Y.Z` (igual que `VERSION` en `servicio/hogar_memoria/config.py`). El flujo «Publicar imagen»
+1. Etiquetar `vX.Y.Z` (igual que `VERSION` en `servicio/hogar_cerebro/config.py`). El flujo «Publicar imagen»
    construye la imagen para amd64 y arm64, firma su procedencia y deja la huella en su resumen.
-2. Poner el paquete `hogar-memoria` de GHCR como público.
-3. Cambiar `@sha256:PENDIENTE` en `hogar-memoria/docker-compose.yml` por esa huella. Hasta entonces la prueba
+2. Poner el paquete `hogar-cerebro` de GHCR como público.
+3. Cambiar `@sha256:PENDIENTE` en `hogar-cerebro/docker-compose.yml` por esa huella. Hasta entonces la prueba
    `test_PENDIENTE_todas_las_imagenes_fijadas_por_su_huella` falla a propósito.
-4. Comprobar: `gh attestation verify oci://ghcr.io/pbottero/hogar-memoria@sha256:… --owner pbottero`.
+4. Comprobar: `gh attestation verify oci://ghcr.io/pbottero/hogar-cerebro@sha256:… --owner pbottero`.

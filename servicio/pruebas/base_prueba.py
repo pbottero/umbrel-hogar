@@ -5,8 +5,8 @@ import threading
 import unittest
 from pathlib import Path
 
-from hogar_memoria import api, red
-from hogar_memoria.servicio import Memoria
+from hogar_cerebro import api, red
+from hogar_cerebro.servicio import Memoria
 
 from .ayuda import CLAVE, Cliente, ajustes
 

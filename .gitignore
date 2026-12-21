@@ -8,8 +8,8 @@ __pycache__/
 .env
 .env.*
 .DS_Store
-hogar-memoria/data/*
-!hogar-memoria/data/.gitkeep
-!hogar-memoria/data/modelo/
-hogar-memoria/data/modelo/*
-!hogar-memoria/data/modelo/.gitkeep
+hogar-cerebro/data/*
+!hogar-cerebro/data/.gitkeep
+!hogar-cerebro/data/modelo/
+hogar-cerebro/data/modelo/*
+!hogar-cerebro/data/modelo/.gitkeep

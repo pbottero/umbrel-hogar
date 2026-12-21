@@ -22,7 +22,7 @@ import sys
 import time
 from pathlib import Path
 
-from hogar_memoria import firma
+from hogar_cerebro import firma
 
 
 class ErrorDeFijado(Exception):
@@ -105,7 +105,7 @@ class ClienteFijado:
 
 
 def main(argumentos=None) -> int:
-    a = argparse.ArgumentParser(description="Cliente de prueba de Memoria de Hogar (HTTPS con certificado fijado)")
+    a = argparse.ArgumentParser(description="Cliente de prueba de Cerebro de Hogar (HTTPS con certificado fijado)")
     a.add_argument("--host", required=True)
     a.add_argument("--puerto", type=int, default=8471)
     a.add_argument("--clave-fichero", required=True, type=Path)

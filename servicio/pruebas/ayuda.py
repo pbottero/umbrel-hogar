@@ -7,7 +7,7 @@ import time
 import uuid
 from pathlib import Path
 
-from hogar_memoria import config, firma, tiempo
+from hogar_cerebro import config, firma, tiempo
 
 CLAVE = "0123456789abcdef" * 4
 ZONA = "Europe/Madrid"
@@ -72,7 +72,7 @@ def catalogo(memoria, cosas: list[tuple], personas: list[str] = (), automatizaci
            "personas": [{"clave": p, "nombre": p.split(".")[-1].capitalize()} for p in personas],
            "automatizaciones": [{"nombre": a[0], "resumen": a[1]} for a in automatizaciones],
            "rutinas": [{"clave": r[0], "nombre": r[1]} for r in rutinas], "escenas": []}
-    from hogar_memoria import validacion
+    from hogar_cerebro import validacion
     memoria.catalogo(validacion.catalogo(cat))
 
 

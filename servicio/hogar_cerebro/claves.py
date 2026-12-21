@@ -1,6 +1,6 @@
 """Clave de la API: sale de la contraseña de Umbrel y de una sal al azar, y se puede cambiar desde la página.
 
-clave = hex(HMAC-SHA256(APP_PASSWORD, "hogar-memoria|" + sal)), con la sal (32 bytes, en hexadecimal) en
+clave = hex(HMAC-SHA256(APP_PASSWORD, "hogar-cerebro|" + sal)), con la sal (32 bytes, en hexadecimal) en
 `data/sal` con permisos 600. Cambiar la sal cambia la clave y la anterior deja de valer en el acto.
 La clave del motor del modelo sale solo de la contraseña de Umbrel (`firma.derivar`), así que no cambia con esto.
 """
@@ -17,7 +17,7 @@ _SAL = re.compile(r"^[0-9a-f]{64}$")
 
 
 def derivar(maestra: str, sal: str) -> str:
-    return hmac.new(maestra.encode(), f"hogar-memoria|{sal}".encode(), hashlib.sha256).hexdigest()
+    return hmac.new(maestra.encode(), f"hogar-cerebro|{sal}".encode(), hashlib.sha256).hexdigest()
 
 
 def leer_sal(carpeta: Path) -> str | None:

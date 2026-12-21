@@ -2,7 +2,7 @@ import json
 import time
 import uuid
 
-from hogar_memoria import almacen, validacion
+from hogar_cerebro import almacen, validacion
 
 from .ayuda import ZONA, catalogo, registro_casa
 from .base_prueba import ConServicio
@@ -283,7 +283,7 @@ class BorradoCompleto(ConServicio):
             time.sleep(0.6)
             return conectar(*a, **k)
         copias = self.memoria.ajustes.carpeta_copias
-        with mock.patch("hogar_memoria.base.sqlite3.connect", side_effect=lento):
+        with mock.patch("hogar_cerebro.base.sqlite3.connect", side_effect=lento):
             noche = threading.Thread(target=self.memoria.base.copiar, args=(copias,))
             noche.start()
             time.sleep(0.2)
@@ -357,7 +357,7 @@ class Arranque(ConServicio):
     con_api = False
 
     def test_sin_clave_no_arranca(self):
-        from hogar_memoria import config
+        from hogar_cerebro import config
         for clave in ("", "corta", " " + "a" * 40, "a" * 31, "a" * 40 + "\n"):
             with self.assertRaises(config.ErrorDeArranque):
                 config.leer({"APP_PASSWORD": clave, "HOGAR_DATOS": str(self.carpeta)})

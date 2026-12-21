@@ -148,8 +148,8 @@ class Panel:
         modelo = {"apagado": "Apagado", "descargando": "Descargando", "listo": "Listo",
                   "sin memoria": "En espera (poca memoria libre)", "error": "Error al preparar"}.get(e["modelo"]["estado"], "")
         return f"""<!doctype html><html lang="es"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Memoria de Hogar</title>
-<style>{CSS}</style></head><body><h1>Memoria de Hogar</h1>{aviso}
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Cerebro de Hogar</title>
+<style>{CSS}</style></head><body><h1>Cerebro de Hogar</h1>{aviso}
 <dl><dt>Versión</dt><dd>{e_(config.VERSION)}</dd>
 <dt>Home Assistant</dt><dd>{e_(ESTADOS_HA.get(e["ha"]["estado"], ""))}</dd>
 <dt>Último cambio</dt><dd>{e_(cuando(e["ha"]["ultimo"]))}</dd>

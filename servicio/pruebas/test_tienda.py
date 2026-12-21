@@ -6,10 +6,10 @@ import re
 import unittest
 from pathlib import Path
 
-from hogar_memoria import config
+from hogar_cerebro import config
 
 RAIZ = Path(__file__).resolve().parents[2]
-APP = RAIZ / "hogar-memoria"
+APP = RAIZ / "hogar-cerebro"
 
 
 class Tienda(unittest.TestCase):
@@ -21,9 +21,9 @@ class Tienda(unittest.TestCase):
 
     def test_ids_y_version(self):
         self.assertIn("id: hogar\n", (RAIZ / "umbrel-app-store.yml").read_text())
-        self.assertIn("id: hogar-memoria\n", self.manifiesto)
+        self.assertIn("id: hogar-cerebro\n", self.manifiesto)
         self.assertIn(f'version: "{config.VERSION}"', self.manifiesto)
-        self.assertIn(f"image: ghcr.io/pbottero/hogar-memoria:{config.VERSION}", self.compose)
+        self.assertIn(f"image: ghcr.io/pbottero/hogar-cerebro:{config.VERSION}", self.compose)
         self.assertIn("deterministicPassword: true", self.manifiesto)
         self.assertIn('defaultUsername: ""', self.manifiesto)
         self.assertIn("permissions: []", self.manifiesto)
@@ -41,7 +41,7 @@ class Tienda(unittest.TestCase):
                              f"PENDIENTE: fijar la huella de {imagen.split('@')[0]} (está en el resumen del flujo)")
 
     def test_la_imagen_principal_espera_su_huella(self):
-        self.assertRegex(self.compose, rf"image: ghcr\.io/pbottero/hogar-memoria:{re.escape(config.VERSION)}"
+        self.assertRegex(self.compose, rf"image: ghcr\.io/pbottero/hogar-cerebro:{re.escape(config.VERSION)}"
                                        r"@sha256:(PENDIENTE|[0-9a-f]{64})\n")
 
     def test_publicar_deja_la_huella_y_la_atestacion(self):
@@ -92,7 +92,7 @@ class Tienda(unittest.TestCase):
                 self.assertEqual(r.returncode == 0 and "lanza" in r.stdout, lanza, (activo, r.stdout, r.stderr))
 
     def test_contenedores_endurecidos(self):
-        for servicio in ("memoria", "modelo"):
+        for servicio in ("servicio", "modelo"):
             bloque = self.compose.split(f"  {servicio}:\n", 1)[1].split("\n\n", 1)[0]
             for linea in ('user: "1000:1000"', "read_only: true", "- ALL", "no-new-privileges:true", "mem_limit:", "memswap_limit:",
                           "pids_limit:", "cpus:", "healthcheck:"):

@@ -5,8 +5,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from hogar_memoria import modelo, reglas
-from hogar_memoria.detectores import Candidato
+from hogar_cerebro import modelo, reglas
+from hogar_cerebro.detectores import Candidato
 
 from .ayuda import ajustes
 

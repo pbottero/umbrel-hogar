@@ -4,7 +4,7 @@ import socket
 import threading
 from urllib.parse import urlencode
 
-from hogar_memoria import panel, red
+from hogar_cerebro import panel, red
 
 from .base_prueba import ConServicio
 from .ha_falso import TOKEN

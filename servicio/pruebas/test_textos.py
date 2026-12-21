@@ -1,7 +1,7 @@
 import unittest
 
-from hogar_memoria import textos
-from hogar_memoria.detectores import Candidato
+from hogar_cerebro import textos
+from hogar_cerebro.detectores import Candidato
 
 
 def c(clase, tipo="rutina", accion=None, nombres=("Luz del salón",), veces=18, de=21, **datos):

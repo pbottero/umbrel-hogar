@@ -32,7 +32,7 @@ def main() -> int:
     fin = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: fin.set())
     signal.signal(signal.SIGINT, lambda *_: fin.set())
-    print(f"Memoria de Hogar {config.VERSION} en marcha (API {ajustes.puerto_api}, panel {ajustes.puerto_panel})", flush=True)
+    print(f"Cerebro de Hogar {config.VERSION} en marcha (API {ajustes.puerto_api}, panel {ajustes.puerto_panel})", flush=True)
     while not fin.wait(30):
         if not all(h.is_alive() for h in hilos[:4]):
             print("Un hilo esencial se ha parado: se reinicia", file=sys.stderr, flush=True)

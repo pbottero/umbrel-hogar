@@ -2,8 +2,8 @@ import json
 from datetime import date, timedelta
 from unittest import mock
 
-from hogar_memoria import tiempo
-from hogar_memoria.detectores import Candidato
+from hogar_cerebro import tiempo
+from hogar_cerebro.detectores import Candidato
 
 from .ayuda import catalogo, ms, registro_casa
 from .base_prueba import ConServicio
@@ -83,7 +83,7 @@ class Gestor(ConServicio):
 
     def test_nunca_mas_de_tres_y_nunca_acciones_peligrosas(self):
         with self.memoria.base.escribir() as c:
-            from hogar_memoria import almacen
+            from hogar_cerebro import almacen
             sids = [almacen.sujeto_id(c, {"clave": f"luz.{i}", "nombre": f"Luz {i}", "tipo": "light"}) for i in range(5)]
             cerradura = almacen.sujeto_id(c, {"clave": "cerradura", "nombre": "Cerradura", "tipo": "lock"})
         ahora = tiempo.ahora_ms()

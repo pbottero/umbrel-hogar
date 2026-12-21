@@ -11,8 +11,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
-from hogar_memoria import config, firma, modelo, tiempo
-from hogar_memoria.servicio import Memoria
+from hogar_cerebro import config, firma, modelo, tiempo
+from hogar_cerebro.servicio import Memoria
 
 from .ayuda import CLAVE, ZONA, ajustes
 from .simulacion import Z, Casa

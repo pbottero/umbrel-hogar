@@ -3,7 +3,7 @@ import socket
 import time
 import unittest
 
-from hogar_memoria import firma
+from hogar_cerebro import firma
 
 from .ayuda import CLAVE, registro_casa
 from .base_prueba import ConServicio
@@ -82,7 +82,7 @@ class FirmaEnLaApi(ConServicio):
     def test_nonce_sobrevive_a_un_reinicio(self):
         nonce = "d" * 32
         self.assertTrue(self.memoria.nonce_nuevo(nonce))
-        from hogar_memoria.servicio import Memoria
+        from hogar_cerebro.servicio import Memoria
         otra = Memoria(self.memoria.ajustes)
         self.assertFalse(otra.nonce_nuevo(nonce))
         otra.base.cerrar()
@@ -173,7 +173,7 @@ class FirmaEnLaApi(ConServicio):
 
     def test_topes_de_conexiones(self):
         # M5: el tope total es bastante mayor que 4 × el de una IP, para que 4 equipos no lo llenen.
-        from hogar_memoria import red
+        from hogar_cerebro import red
         self.assertGreater(self.servidor._max_total, 4 * self.servidor._max_ip)
         self.assertEqual(red.grupo_ip("2001:db8:1:2:aaaa::1"), red.grupo_ip("2001:db8:1:2:bbbb:cccc:dddd:9"))
         self.assertNotEqual(red.grupo_ip("2001:db8:1:2::1"), red.grupo_ip("2001:db8:1:3::1"))

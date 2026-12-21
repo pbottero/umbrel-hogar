@@ -3,7 +3,7 @@
 import random
 from datetime import date, timedelta
 
-from hogar_memoria import historial, tiempo
+from hogar_cerebro import historial, tiempo
 
 from .ayuda import ZONA, catalogo, ms, registro_casa
 
@@ -56,5 +56,5 @@ class Casa:
 
 
 def exigencia_normal(tipo, _tipo_sugerencia):
-    from hogar_memoria import reglas
+    from hogar_cerebro import reglas
     return reglas.exigencia(tipo)

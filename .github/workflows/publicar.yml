@@ -46,7 +46,7 @@ jobs:
           if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
             echo "La etiqueta tiene que ser vX.Y.Z" >&2; exit 1
           fi
-          grep -q "^VERSION = \"$version\"$" servicio/hogar_memoria/config.py || { echo "No coincide con config.py" >&2; exit 1; }
+          grep -q "^VERSION = \"$version\"$" servicio/hogar_cerebro/config.py || { echo "No coincide con config.py" >&2; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -64,15 +64,15 @@ jobs:
           push: true
           provenance: mode=max
           sbom: true
-          tags: ghcr.io/pbottero/hogar-memoria:${{ steps.version.outputs.version }}
+          tags: ghcr.io/pbottero/hogar-cerebro:${{ steps.version.outputs.version }}
           labels: |
-            org.opencontainers.image.source=https://github.com/pbottero/tienda-hogar
+            org.opencontainers.image.source=https://github.com/pbottero/umbrel-hogar
             org.opencontainers.image.licenses=MIT
             org.opencontainers.image.version=${{ steps.version.outputs.version }}
       - name: Atestación firmada de cómo se construyó
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-name: ghcr.io/pbottero/hogar-memoria
+          subject-name: ghcr.io/pbottero/hogar-cerebro
           subject-digest: ${{ steps.imagen.outputs.digest }}
           push-to-registry: true
       - name: Huella para fijarla en docker-compose.yml
@@ -83,11 +83,11 @@ jobs:
           {
             echo "### Huella de la imagen"
             echo ""
-            echo "Cambia en hogar-memoria/docker-compose.yml la línea de la imagen por:"
+            echo "Cambia en hogar-cerebro/docker-compose.yml la línea de la imagen por:"
             echo ""
             echo '```'
-            echo "    image: ghcr.io/pbottero/hogar-memoria:${VERSION}@${HUELLA}"
+            echo "    image: ghcr.io/pbottero/hogar-cerebro:${VERSION}@${HUELLA}"
             echo '```'
             echo ""
-            echo "Comprobar: gh attestation verify oci://ghcr.io/pbottero/hogar-memoria@${HUELLA} --owner pbottero"
+            echo "Comprobar: gh attestation verify oci://ghcr.io/pbottero/hogar-cerebro@${HUELLA} --owner pbottero"
           } >> "$GITHUB_STEP_SUMMARY"

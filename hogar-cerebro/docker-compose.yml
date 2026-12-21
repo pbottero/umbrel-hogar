@@ -1,13 +1,13 @@
 services:
   app_proxy:
     environment:
-      APP_HOST: hogar-memoria_memoria_1
+      APP_HOST: hogar-cerebro_servicio_1
       APP_PORT: 8470
 
-  memoria:
+  servicio:
     # PENDIENTE: al publicar la versión, cambiar PENDIENTE por la huella que deja el flujo «Publicar imagen» en
     # su resumen. Hasta entonces esta app no se puede instalar (y la prueba de huellas falla a propósito).
-    image: ghcr.io/pbottero/hogar-memoria:1.0.0@sha256:PENDIENTE
+    image: ghcr.io/pbottero/hogar-cerebro:1.0.0@sha256:PENDIENTE
     user: "1000:1000"
     restart: on-failure
     init: true
@@ -36,7 +36,7 @@ services:
       - default
       - modelo
     healthcheck:
-      test: ["CMD", "python", "-m", "hogar_memoria.salud"]
+      test: ["CMD", "python", "-m", "hogar_cerebro.salud"]
       interval: 60s
       timeout: 10s
       retries: 3

@@ -28,7 +28,7 @@ def firmar_respuesta(clave: str, codigo: int, nonce: str, cuerpo: bytes) -> str:
 
 def derivar(clave: str, uso: str) -> str:
     """Clave distinta para otro uso (p. ej. el motor del modelo), sin revelar la principal."""
-    return hmac.new(clave.encode(), f"hogar-memoria/{uso}/v1".encode(), hashlib.sha256).hexdigest()
+    return hmac.new(clave.encode(), f"hogar-cerebro/{uso}/v1".encode(), hashlib.sha256).hexdigest()
 
 
 def cabeceras_validas(fecha: str | None, nonce: str | None, firma: str | None, ahora: float | None = None) -> bool:

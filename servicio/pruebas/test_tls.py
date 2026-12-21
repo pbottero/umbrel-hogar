@@ -13,7 +13,7 @@ import warnings
 from datetime import datetime, timezone
 from pathlib import Path
 
-from hogar_memoria import api, red, tls
+from hogar_cerebro import api, red, tls
 
 from .ayuda import CLAVE
 from .base_prueba import ConServicio
@@ -153,7 +153,7 @@ class Https(ConServicio):
 
     def test_salud_por_https_con_el_certificado_guardado(self):
         from unittest import mock
-        from hogar_memoria import salud
+        from hogar_cerebro import salud
         entorno = {"APP_PASSWORD": CLAVE, "HOGAR_PUERTO_API": str(self.puerto), "HOGAR_DATOS": str(self.carpeta)}
         with mock.patch.dict("os.environ", entorno):
             self.assertEqual(salud.main(), 0)

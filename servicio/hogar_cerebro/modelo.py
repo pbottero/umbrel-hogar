@@ -122,7 +122,7 @@ class Modelo(threading.Thread):
         h = hashlib.sha256()
         abridor = urllib.request.build_opener(_RedireccionSegura(hosts))
         try:
-            with abridor.open(urllib.request.Request(url, headers={"User-Agent": "hogar-memoria"}), timeout=60) as r, \
+            with abridor.open(urllib.request.Request(url, headers={"User-Agent": "hogar-cerebro"}), timeout=60) as r, \
                     open(os.open(temporal, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
                 total = 0
                 while bloque := r.read(1024 * 1024):

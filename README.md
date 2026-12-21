@@ -1,6 +1,6 @@
-# Tienda Hogar para Umbrel
+# Hogar para Umbrel
 
-Tienda de apps de Umbrel con una sola app: **Memoria de Hogar**, el servicio que acompaña a la app Hogar.
+Tienda de apps de Umbrel con una sola app: **Cerebro de Hogar**, el servicio que acompaña a la app Hogar.
 
 ## Qué hace
 
@@ -20,8 +20,8 @@ la frase preparada.
 
 ## Instalar
 
-1. En Umbrel, App Store → menú → Tiendas de la comunidad, añade `https://github.com/pbottero/tienda-hogar`.
-2. Instala **Memoria de Hogar**.
+1. En Umbrel, App Store → menú → Tiendas de la comunidad, añade `https://github.com/pbottero/umbrel-hogar`.
+2. Instala **Cerebro de Hogar**.
 3. Ábrela y conecta Home Assistant (dirección de la red de casa y un token de larga duración de un administrador).
 4. En la app Hogar, pon la dirección del Umbrel, el puerto **8471** y la clave que enseña la página de la app
    (no la contraseña de Umbrel). La primera vez, Hogar fija el certificado del servicio comprobándolo con esa clave.
@@ -40,7 +40,7 @@ cd servicio
 python3.13 -m unittest discover -s pruebas -t .
 ```
 
-Las imágenes se publican en `ghcr.io/pbottero/hogar-memoria` al etiquetar una versión (`v1.0.0`); los pasos
+Las imágenes se publican en `ghcr.io/pbottero/hogar-cerebro` al etiquetar una versión (`v1.0.0`); los pasos
 están en [SECURITY.md](SECURITY.md#publicar). Hasta fijar la huella de la imagen en `docker-compose.yml`, una
 prueba falla a propósito (`test_PENDIENTE_…`).
 

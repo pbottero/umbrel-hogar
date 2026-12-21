@@ -1,7 +1,7 @@
 manifestVersion: 1.1
-id: hogar-memoria
-name: Memoria de Hogar
-tagline: Recuerda lo que pasa en casa y propone ideas a la app Hogar
+id: hogar-cerebro
+name: Cerebro de Hogar
+tagline: Aprende las costumbres de casa y propone ideas a la app Hogar
 icon: data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYgMjU2Ij48cmVjdCB3aWR0aD0iMjU2IiBoZWlnaHQ9IjI1NiIgcng9IjU2IiBmaWxsPSIjMGE3ZDVhIi8+PHBhdGggZD0iTTEyOCA0OCA0MCAxMjJoMjZ2ODJoMTI0di04MmgyNnoiIGZpbGw9IiNmZmYiLz48cGF0aCBkPSJNMTEwIDIwNHYtNDBoMzZ2NDAiIGZpbGw9IiMwYTdkNWEiLz48Y2lyY2xlIGN4PSIxMjgiIGN5PSIxNDAiIHI9IjEwIiBmaWxsPSIjZjBiNDI5Ii8+PHBhdGggZD0iTTExMSAxMjNhMjQgMjQgMCAwIDEgMzQgME0xMDEgMTEzYTM4IDM4IDAgMCAxIDU0IDAiIHN0cm9rZT0iIzBhN2Q1YSIgc3Ryb2tlLXdpZHRoPSI4IiBmaWxsPSJub25lIiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48L3N2Zz4K
 category: automation
 version: "1.0.0"
@@ -25,11 +25,11 @@ description: >-
   contraseña que enseña Umbrel para esta app.
 releaseNotes: ""
 developer: pbottero
-website: https://github.com/pbottero/tienda-hogar
-repo: https://github.com/pbottero/tienda-hogar
-support: https://github.com/pbottero/tienda-hogar/issues
+website: https://github.com/pbottero/umbrel-hogar
+repo: https://github.com/pbottero/umbrel-hogar
+support: https://github.com/pbottero/umbrel-hogar/issues
 submitter: pbottero
-submission: https://github.com/pbottero/tienda-hogar
+submission: https://github.com/pbottero/umbrel-hogar
 gallery: []
 dependencies: []
 permissions: []
@@ -42,7 +42,7 @@ backupIgnore:
 environment:
   - name: MODELO
     services:
-      - memoria
+      - servicio
       - modelo
     default: "desactivado"
     options:

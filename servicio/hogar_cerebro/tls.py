@@ -17,7 +17,7 @@ import tempfile
 from pathlib import Path
 
 DIAS = 3650
-NOMBRE = "Memoria de Hogar"
+NOMBRE = "Cerebro de Hogar"
 CERTIFICADO, CLAVE = "certificado.pem", "clave.pem"
 
 

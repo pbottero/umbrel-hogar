@@ -32,8 +32,8 @@ jobs:
         with:
           persist-credentials: false
       - name: Construir la imagen (sin publicarla)
-        run: docker build -t hogar-memoria:prueba servicio
+        run: docker build -t hogar-cerebro:prueba servicio
       - name: Arranca sin root y se niega sin contraseña
         run: |
-          test "$(docker image inspect hogar-memoria:prueba --format '{{.Config.User}}')" = "1000:1000"
-          if docker run --rm --read-only hogar-memoria:prueba; then exit 1; fi
+          test "$(docker image inspect hogar-cerebro:prueba --format '{{.Config.User}}')" = "1000:1000"
+          if docker run --rm --read-only hogar-cerebro:prueba; then exit 1; fi

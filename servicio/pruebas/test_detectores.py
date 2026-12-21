@@ -1,6 +1,6 @@
 from datetime import date, timedelta
 
-from hogar_memoria import detectores as d, tiempo
+from hogar_cerebro import detectores as d, tiempo
 
 from .ayuda import ms
 from .base_prueba import ConServicio

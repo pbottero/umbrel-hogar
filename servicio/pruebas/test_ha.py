@@ -5,8 +5,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from hogar_memoria import casa_ha, ha
-from hogar_memoria.validacion import Invalido
+from hogar_cerebro import casa_ha, ha
+from hogar_cerebro.validacion import Invalido
 
 from .base_prueba import ConServicio
 from .ha_falso import TOKEN, HaFalso, estado, iso
@@ -29,7 +29,7 @@ class Direcciones(unittest.TestCase):
         # Se prueba en otro proceso con plazo, para que un fallo no cuelgue las pruebas.
         import subprocess
         import sys
-        codigo = ("import time\nfrom hogar_memoria import ha\nfrom hogar_memoria.validacion import Invalido\n"
+        codigo = ("import time\nfrom hogar_cerebro import ha\nfrom hogar_cerebro.validacion import Invalido\n"
                   "casos = ['http://' + 'a' * 60 + '_:8123', 'http://' + 'a-' * 90 + '_', 'http://' + 'a' * 10000 + '_',\n"
                   "         'http://' + ('a' * 61 + '.') * 3 + '_']\n"
                   "inicio = time.monotonic()\n"
