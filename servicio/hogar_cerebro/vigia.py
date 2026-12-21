@@ -18,6 +18,7 @@ from .adguard import ClienteAdGuard
 from .ha import SinPermiso, host_valido
 from .validacion import Invalido
 
+ESPERA_BLOQUEO = 5  # segundos
 HORA_MS = 3_600_000
 CADA_S = 300
 HISTORIA_DIAS = 14       # lo que guarda AdGuard: con eso ya se empieza sabiendo algo
@@ -484,7 +485,10 @@ class Vigia(threading.Thread):
         return {"dominios": sorted({d for d in dominios if host_valido(d)}), "servicios": sorted(propios)}
 
     def bloquear(self, cual: str, dominio: str | None, servicio: str | None, poner: bool) -> None:
-        with self._cerrojo:
+        # Si AdGuard va lento, mejor decir que no: la app espera 15 s, daría error y el bloqueo saldría después.
+        if not self._cerrojo.acquire(timeout=ESPERA_BLOQUEO):
+            raise NoSePuede("ocupado")
+        try:
             cliente = self._listo()
             with self.base.leer() as c:
                 aparatos = _filas(c, "SELECT * FROM red_aparatos WHERE id=?", cual)
@@ -506,6 +510,8 @@ class Vigia(threading.Thread):
                 self._regla(cliente, regla(dominio, ficha["name"]), poner)
             else:
                 self._servicio(cliente, ficha, servicio, poner)
+        finally:
+            self._cerrojo.release()
 
     @staticmethod
     def _regla(cliente, linea: str, poner: bool) -> None:
