@@ -4,7 +4,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 
 # Modelo local, apagado por defecto (MODELO=activado para usarlo). Cambiarlo es cambiar estas constantes:
 # el fichero se descarga de una revisión fija y se comprueba su SHA-256 antes de usarlo.

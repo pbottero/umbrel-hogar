@@ -50,6 +50,7 @@ class Api:
             if not self.m.nonce_nuevo(nonce):
                 self.freno.fallo(p.ip)
                 return error(no_autorizado)
+            self.m.app_vista()
             codigo, datos = self._ruta(p, cuerpo)
         finally:
             if grande:
