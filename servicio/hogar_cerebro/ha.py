@@ -383,16 +383,18 @@ class Conector(threading.Thread):
             if self.config.cambio.wait(espera):
                 espera = 2
             else:
-                espera = min(espera * 2, 300)
+                # Con la alarma a su cargo no puede estar minutos sin escuchar.
+                espera = min(espera * 2, 10 if self.memoria.guardia.plano else 300)
 
     def _sesion(self, cliente: ClienteHA):
         zona = cliente.zona()
         if zona:
             self.memoria.zona_ha(zona)
-        estados = cliente.estados()
-        self._conocer(estados)
         flujo = cliente.flujo()
         next(flujo)  # primer «ping»: ya estamos dentro
+        # Primero se escucha y luego se pregunta: al revés, la alarma podría saltar en medio sin que nadie se entere.
+        estados = cliente.estados()
+        self._conocer(estados)
         self.estado = "conectado"
         desde = self.memoria.base.ajuste("ha_ultimo")
         threading.Thread(target=self._recuperar, args=(cliente, desde), daemon=True, name="ha-hueco").start()
