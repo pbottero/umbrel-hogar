@@ -49,6 +49,17 @@ DNS (o con DNS cifrado) se lo salta, y entonces ni se ve ni se puede bloquear as
 
 `python3.13 -m pruebas.adguard_falso` levanta un AdGuard inventado para probar.
 
+## Si salta la alarma
+
+Hogar manda el plano de la casa, dónde está cada sensor y cuál es en Home Assistant. Con la alarma sonando, el servicio
+apunta por dónde se ha entrado, sigue el recorrido y avisa a los móviles, sin depender de que haya un iPad encendido.
+
+- Con sensores de movimiento dice en qué zona se ha visto a alguien y por qué puertas ha podido salir de ella.
+- Con radares de posición (los que dan X e Y) dice junto a qué puerta ha desaparecido. No hace falta ninguno en los cuartos.
+- Lo visto y lo deducido van separados. Con el robot en marcha, el movimiento se marca como suyo.
+- El plano y los recorridos se quedan en el Umbrel. Se guardan los diez últimos, treinta días como mucho.
+- No toca la alarma ni ningún aparato: solo mira y avisa.
+
 ## Desarrollo
 
 Solo biblioteca estándar de Python 3.13, sin dependencias. El certificado de la API lo crea el programa `openssl` de la imagen base.
