@@ -3,7 +3,7 @@ import socket
 import time
 import unittest
 
-from hogar_cerebro import firma
+from hogar_cerebro import config, firma
 
 from .ayuda import CLAVE, registro_casa
 from .base_prueba import ConServicio
@@ -40,7 +40,7 @@ class FirmaEnLaApi(ConServicio):
         codigo, datos, valida = self.cliente.pedir("GET", "/v1/estado")
         self.assertEqual(codigo, 200)
         self.assertTrue(valida)
-        self.assertEqual(datos["version"], "1.0.0")
+        self.assertEqual(datos["version"], config.VERSION)
         # B3: no se borra nada con el tiempo, así que se enseña cuánto ocupa y cuánto espacio queda.
         self.assertGreater(datos["tamano"], 0)
         self.assertGreater(datos["libre"], 0)
