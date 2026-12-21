@@ -139,7 +139,7 @@ class Panel(ConServicio):
             self.assertNotIn("http-equiv", html)  # no se recarga mientras alguien puede estar escribiendo
 
     def test_dice_por_donde_salen_los_avisos(self):
-        for estado, dice in (("falta la clave", "Por Home Assistant"), ("sin aparatos", "Sin aparatos"), ("preparados", "directos a 3 aparatos")):
+        for estado, dice in (("falta la clave", "Aparatos ya apuntados: 3."), ("sin aparatos", "Sin aparatos"), ("preparados", "directos a 3 aparatos")):
             with mock.patch.object(self.memoria.avisos, "estado", return_value={"estado": estado, "aparatos": 3}):
                 self.assertIn(dice, self.pedir("GET", "/")[2], estado)
 
