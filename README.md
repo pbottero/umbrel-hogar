@@ -14,7 +14,7 @@ Tienda de apps de Umbrel con una sola app: **Cerebro de Hogar**, el servicio que
   peligrosos, nuevos o de un uso raro, y bloquea a un aparato lo que se confirme en la app.
 
 En casa nunca acciona nada: solo propone, y la app pregunta antes. Nunca propone abrir, desbloquear ni quitar la alarma.
-La única escritura en Home Assistant es llamar a `shell_command.hogar_enviar` para mandar un aviso, si no puede mandarlo él.
+La única escritura en Home Assistant es llamar a `shell_command.hogar_enviar` para mandar un aviso.
 
 Inteligencia artificial local opcional (desactivada por defecto): un modelo pequeño en llama.cpp, sin salida a
 internet, que solo reescribe el texto de sugerencias ya elegidas y agrupa frases de voz no entendidas. Qué se
@@ -63,8 +63,9 @@ apunta por dónde se ha entrado, sigue el recorrido y avisa a los móviles, sin 
 
 ## Avisos a los móviles
 
-Opcional. Con la clave de Apple, los avisos de Hogar salen de aquí directos a Apple. Sin ella, o si algo falla, los
-manda Home Assistant como siempre: que haya dos salidas es a propósito, para que un aviso de humo no dependa de una sola.
+Opcional. Con la clave de Apple, los avisos de Hogar salen de aquí directos a Apple, y además se piden a Home Assistant, que
+los manda a quien falte. Que haya dos salidas es a propósito: un aviso de humo no puede depender de una sola. Para que no
+suenen dos veces, haz el paso 3 antes de que se apunte ningún aparato.
 
 1. Copia en `data/avisos` la clave `AuthKey.p8` y un `apns.json` como este, con tus datos:
    `{"key_id": "ABCDE12345", "team_id": "FGHIJ67890", "topic": "com.ejemplo.app"}`.

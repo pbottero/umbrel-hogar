@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from hogar_cerebro import avisos, tls
+from hogar_cerebro.ha import texto_aviso
 from hogar_cerebro.validacion import Invalido
 
 from .ayuda import Cliente
@@ -236,14 +237,32 @@ class ElPropioCerebro(ConApple):
         with mock.patch.object(self.memoria.conector, "avisar", return_value=por_ha) as ha:
             return self.memoria.avisar({**self.AVISO, **cambios}), ha.call_count
 
-    def test_entregado_solo_si_llega_a_todos(self):
+    def test_siempre_va_tambien_por_home_assistant(self):
+        """Puede conocer a un aparato que aquí no se ha apuntado: que lleguen todos los de aquí no basta."""
         self.apuntar(ficha(1, ""), ficha(2, ""))
-        self.assertEqual(self.probar(""), ("entregado", 0))             # llega aunque no quieran ideas
         mal = (500, "InternalServerError")
-        for uno_mal, dicho in (("entregado", "entregado"), ("sin_confirmar", "sin_confirmar"), ("", "sin_confirmar")):
-            self.assertEqual(self.probar(uno_mal, {1: mal}), (dicho, 1))
-        for todos_mal in ("entregado", "sin_confirmar", ""):            # aquí no ha llegado a nadie: vale lo que diga el otro
-            self.assertEqual(self.probar(todos_mal, {1: mal, 2: mal}), (todos_mal, 1))
+        for fallan in ({}, {1: mal}):
+            for por_ha, dicho in (("entregado", "entregado"), ("sin_confirmar", "sin_confirmar"), ("", "sin_confirmar")):
+                self.assertEqual(self.probar(por_ha, fallan), (dicho, 1))
+        for por_ha in ("entregado", "sin_confirmar", ""):               # aquí no ha llegado a nadie: vale lo que diga el otro
+            self.assertEqual(self.probar(por_ha, {1: mal, 2: mal}), (por_ha, 1))
+
+    def test_al_volver_por_home_assistant_no_se_repite(self):
+        """Home Assistant quita comillas y recorta antes de pedirlo aquí: tiene que reconocerse como el mismo."""
+        self.apuntar(ficha(1, ""), ficha(2, ""))
+        vueltas = []
+
+        def home_assistant(datos):
+            limpio = {"categoria": datos["categoria"], "urgente": True, **{
+                k: texto_aviso(datos[k], n) for k, n in (("clave", 80), ("titulo", 80), ("cuerpo", 400))}}
+            vueltas.append(self.memoria.avisos.enviar(avisos.aviso(limpio)))
+            return "entregado"
+        mal = (500, "InternalServerError")
+        self.apple.respuestas = {f"{1:064x}": [mal, mal, (200, "")]}      # cada envío se intenta dos veces
+        with mock.patch.object(self.memoria.conector, "avisar", side_effect=home_assistant):
+            self.assertEqual(self.memoria.avisar({**self.AVISO, "titulo": "«Agua» en el 'baño'", "cuerpo": "x\n" * 300}), "entregado")
+        self.assertEqual(sorted(v[0] for v in self.apple.vistos), [f"{1:064x}"] * 3 + [f"{2:064x}"])   # solo se repite el que falló
+        self.assertEqual((sorted(vueltas[0]["enviados"]), vueltas[0]["fallidos"]), (["iPhone-000001", "iPhone-000002"], []))
 
     def test_sin_nadie_a_quien_mandar_no_cuenta_como_entregado(self):
         self.assertEqual(self.probar(""), ("", 1))                      # ningún aparato apuntado
@@ -253,7 +272,7 @@ class ElPropioCerebro(ConApple):
 
     def test_un_aparato_dado_de_baja_no_es_un_fallo(self):
         self.apuntar(ficha(1), ficha(2))
-        self.assertEqual(self.probar("", {1: (410, "Unregistered")}), ("entregado", 0))
+        self.assertEqual(self.probar("entregado", {1: (410, "Unregistered")}), ("entregado", 1))
         self.assertEqual(self.memoria.avisos.nombres(), ["iPhone-000002"])
         self.assertEqual(self.probar("", {2: (400, "BadDeviceToken")}), ("", 1))         # era el último: no ha llegado a nadie
         self.assertEqual(self.memoria.avisos.nombres(), [])

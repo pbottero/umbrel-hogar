@@ -26,6 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import firma, tiempo
+from .ha import texto_aviso
 from .validacion import Invalido, objeto, texto
 
 CLAVE, AJUSTES = "AuthKey.p8", "apns.json"
@@ -295,7 +296,8 @@ class Avisos:
     def enviar(self, a: dict) -> dict:
         """{"enviados": [a quién], "fallidos": [a quién no se ha podido], "apuntados": [todos los que se conocen aquí]}.
         A quien no le toca solo sale en la última: quien lo pide sabe así a quién no conocemos."""
-        cual = (a["categoria"], grupo(a["clave"]), a["titulo"], a["cuerpo"])
+        # Tal como queda al pasar por Home Assistant, que quita comillas y recorta: así se reconoce el mismo aviso.
+        cual = (a["categoria"], grupo(texto_aviso(a["clave"], 80)), texto_aviso(a["titulo"], 80), texto_aviso(a["cuerpo"], 400))
         with self._cerrojo:
             turno = self._turnos.setdefault(cual, [threading.Lock(), 0])
             turno[1] += 1
