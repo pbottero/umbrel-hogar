@@ -119,6 +119,9 @@ class Api:
             if p.ruta == "/v1/avisos/enviar":
                 return 200, self.m.avisos.enviar(avisos.aviso(datos))
             if p.ruta == "/v1/alarma/plano":
+                if datos == {"quitar": True}:
+                    self.m.quitar_plano()
+                    return 200, self.m.guardia.estado()
                 self.m.guardia.configurar(guardia.validar(datos))
                 return 200, self.m.guardia.estado()
             if p.ruta == "/v1/red/aparatos":
@@ -148,7 +151,7 @@ class Api:
             return 200, {}
         except avisos.SinPreparar:
             return 503, {"error": "sin preparar"}
-        except vigia.NoSePuede as e:
+        except (vigia.NoSePuede, guardia.Sonando) as e:
             return 409, {"error": str(e)}
         except SinPermiso:
             self.m.vigia.estado = "sin permiso"

@@ -58,6 +58,8 @@ apunta por dónde se ha entrado, sigue el recorrido y avisa a los móviles, sin 
 - Con radares de posición (los que dan X e Y) dice junto a qué puerta ha desaparecido. No hace falta ninguno en los cuartos.
 - Lo visto y lo deducido van separados. Con el robot en marcha, el movimiento se marca como suyo.
 - El plano y los recorridos se quedan en el Umbrel. Se guardan los diez últimos, treinta días como mucho.
+- Borrar toda la memoria quita los recorridos y conserva el plano, para que la vigilancia siga. El plano se borra aparte,
+  desde Hogar, y con la alarma sonando no se puede.
 - No toca la alarma ni ningún aparato: solo mira y avisa.
 - El aviso va como urgente y `/v1/alarma` dice si ha llegado (`aviso`): si no consta, la app lo manda también por su cuenta.
 
