@@ -69,6 +69,9 @@ class Base(ConServicio):
 
 
 class ConMovimiento(Base):
+    def test_como_se_dice_cada_sitio(self):
+        self.assertEqual([guardia._en(s) for s in ("Cocina", "Baño de Ana", "Ana")], ["en la cocina", "en el baño de Ana", "en Ana"])
+
     def test_sin_alarma_no_cuenta_nada(self):
         self.pasa("binary_sensor.m1", "on")
         self.assertEqual(self.g.estado()["informes"], [])

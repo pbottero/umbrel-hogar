@@ -184,10 +184,15 @@ def tras_punto(plano: dict, x: float, y: float) -> tuple[list[str], bool]:
 
 
 def _en(lugar: str) -> str:
+    """«en la cocina», «en el pasillo». Un cuarto con nombre de persona va sin artículo: «en Ana»."""
     bajo = lugar[:1].lower() + lugar[1:]
     primera = bajo.split()[0]
-    femeninas = {"cocina", "entrada", "plancha", "terraza", "habitación", "galería", "sala", "despensa", "buhardilla", "escalera"}
-    return f"en {'la' if primera in femeninas else 'el'} {bajo}"
+    if primera in {"cocina", "entrada", "plancha", "terraza", "habitación", "galería", "sala", "despensa", "buhardilla", "escalera"}:
+        return f"en la {bajo}"
+    if primera in {"salón", "dormitorio", "pasillo", "baño", "aseo", "estudio", "comedor", "garaje", "despacho", "recibidor", "lavadero",
+                   "trastero", "sótano", "fondo"}:
+        return f"en el {bajo}"
+    return f"en {lugar}"
 
 
 def frase(informe: dict) -> str:
