@@ -98,6 +98,12 @@ class Envio(ConApple):
         self.assertEqual((cabeceras["apns-topic"], cabeceras["apns-priority"]), (FICHA["topic"], "10"))
         self.comprobar_pase(cabeceras["authorization"].removeprefix("bearer "))
 
+    def test_los_botones_van_con_la_clave(self):
+        for clave, botones in (("plantas:hoy", "plantas"), ("atenta:pregunta:a1", "atenta"), ("atenta:hecho:a1", "atenta-hecho"),
+                               ("atenta:visto:a1", None), ("puerta:x", None)):
+            aps = json.loads(avisos.carga(avisos.aviso(humo(clave=clave)), False))["aps"]
+            self.assertEqual(aps.get("category"), botones, clave)
+
     def comprobar_pase(self, pase: str):
         def des(t):
             return base64.urlsafe_b64decode(t + "=" * (-len(t) % 4))

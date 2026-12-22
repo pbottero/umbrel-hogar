@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import ipaddress
+import json
 import secrets
 import time
 from pathlib import Path
@@ -98,6 +99,10 @@ class Panel:
             return Respuesta(200, self._pagina(p, consulta.get("m")).encode(), CABECERAS)
         if p.ruta == "/icono.png" and p.metodo == "GET":
             return Respuesta(200, ICONO, {**CABECERAS, "Content-Type": "image/png"})
+        if p.ruta == "/informes.json" and p.metodo == "GET":
+            cuerpo = json.dumps({"informes": self.m.informes_enteros()}, ensure_ascii=False, indent=1).encode()
+            return Respuesta(200, cuerpo, {**CABECERAS, "Content-Type": "application/json; charset=utf-8",
+                                           "Content-Disposition": 'attachment; filename="informes-de-hogar.json"'})
         if p.ruta in ("/guardar", "/quitar", "/clave", "/adguard", "/adguard-quitar"):
             if p.metodo != "POST":
                 return _texto(405)
@@ -140,7 +145,7 @@ class Panel:
             puerto=int(self.m.ajustes.puerto_api), csrf=self._token(int(time.time() // 3600)),
             equipo=p.cabeceras.get("host", ""), mensaje=mensaje,
             adguard=(self.m.config_adguard.leer() or (None, None))[:2], red=self.m.vigia.estado,
-            sin_leer=self.m.vigia.sin_leer())
+            sin_leer=self.m.vigia.sin_leer(), informes=self.m.informes_enteros(pagina.INFORMES))
 
 
 def _texto(codigo: int) -> Respuesta:

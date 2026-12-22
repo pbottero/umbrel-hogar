@@ -37,6 +37,15 @@ def texto(v, maximo: int, obligatorio: bool = False, nombre: str = "texto") -> s
     return limpio[:maximo] if limpio else None
 
 
+def parrafo(v, maximo: int, nombre: str) -> str | None:
+    """Como `texto`, pero conserva los saltos de línea."""
+    if v is None:
+        return None
+    if not isinstance(v, str):
+        raise Invalido(f"{nombre} no es texto")
+    return "\n".join(texto(x, maximo) or "" for x in v[:maximo * 2].splitlines()).strip()[:maximo] or None
+
+
 def clave(v, nombre: str = "clave", obligatorio: bool = False) -> str | None:
     t = texto(v, 200, obligatorio, nombre)
     if t is not None and len(v) > 200:

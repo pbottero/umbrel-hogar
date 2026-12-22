@@ -12,7 +12,7 @@ from .base_prueba import ConServicio
 from .ha_falso import TOKEN
 
 
-class Panel(ConServicio):
+class ConPanel(ConServicio):
     def setUp(self):
         super().setUp()
         self.vista = panel.Panel(self.memoria)
@@ -42,6 +42,8 @@ class Panel(ConServicio):
         _, _, html = self.pedir("GET", "/")
         return re.search(r'name="csrf" value="([0-9a-f]+)"', html).group(1)
 
+
+class Panel(ConPanel):
     def test_pagina_con_cabeceras_estrictas(self):
         codigo, h, html = self.pedir("GET", "/")
         self.assertEqual(codigo, 200)

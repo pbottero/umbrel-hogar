@@ -39,6 +39,8 @@ MAX_APARATOS = 30
 REPETIDO_S = 45
 # Lo que cada uno puede quitarse en Hogar › Ajustes › Avisos. El mismo reparto que hace Home Assistant.
 ELEGIBLES = {"personas", "alarma", "puertas", "encendido", "ideas"}
+# Los que llevan botones propios, según cómo empieza su clave. También en los dos sitios.
+BOTONES = {"humo:": "humo", "plantas:": "plantas", "atenta:pregunta:": "atenta", "atenta:hecho:": "atenta-hecho"}
 _DISPOSITIVO = re.compile(r"[A-Za-z0-9-]{1,40}")
 _TOKEN = re.compile(r"[0-9a-f]{32,200}")
 _CATEGORIA = re.compile(r"[a-z][a-z0-9_-]{0,29}")
@@ -80,9 +82,9 @@ def carga(a: dict, silencio: bool) -> str:
            "interruption-level": "passive" if silencio else ("time-sensitive" if a["urgente"] else "active")}
     if not silencio:
         aps["sound"] = "default"
-    for principio in ("humo", "plantas"):           # los que llevan botones propios
-        if a["clave"].startswith(principio + ":"):
-            aps["category"] = principio
+    for principio, botones in BOTONES.items():
+        if a["clave"].startswith(principio):
+            aps["category"] = botones
     return json.dumps({"aps": aps, "clave": a["clave"]}, ensure_ascii=False)
 
 
