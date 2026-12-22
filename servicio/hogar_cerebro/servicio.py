@@ -7,7 +7,7 @@ import time
 from collections import Counter
 
 from . import almacen, avisos as avisos_, base as base_, claves, config, firma, gestor as gestor_, modelo as modelo_
-from . import guardia as guardia_, preferencias, resumen, tiempo, tls, vigia as vigia_
+from . import guardia as guardia_, informes as informes_, preferencias, resumen, tiempo, tls, vigia as vigia_
 from .adguard import ConfiguracionAdGuard
 from .ha import Configuracion, Conector
 from .red import grupo_ip
@@ -133,6 +133,23 @@ class Memoria:
         with self.base.escribir() as c:
             return preferencias.quitar(c, cual)
 
+    def guardar_informe(self, i: dict) -> None:
+        with self.base.escribir() as c:
+            informes_.guardar(c, i)
+        self._cache_estado = (float("-inf"), {})
+
+    def informes(self) -> list[dict]:
+        with self.base.leer() as c:
+            return informes_.lista(c)
+
+    def informe(self, cual: str) -> dict | None:
+        with self.base.leer() as c:
+            return informes_.uno(c, cual)
+
+    def informes_enteros(self, cuantos: int = informes_.MAXIMO) -> list[dict]:
+        with self.base.leer() as c:
+            return informes_.todos(c, cuantos)
+
     def resumen(self, dias: int) -> dict:
         ahora = time.monotonic()
         guardado = self._cache_resumen.get(dias)
@@ -149,8 +166,9 @@ class Memoria:
             with self.base.leer() as c:
                 n_reg, desde = c.execute("SELECT COUNT(*), MIN(hora) FROM registros").fetchone()
                 n_med = c.execute("SELECT COUNT(*) FROM medidas").fetchone()[0]
+                n_inf = c.execute("SELECT COUNT(*) FROM informes").fetchone()[0]
             # Nada se borra con el tiempo (decisión de diseño): se dice cuánto ocupa y cuánto espacio queda.
-            datos = {"registros": n_reg, "medidas": n_med, "desde": desde, "tamano": self.base.tamano(),
+            datos = {"registros": n_reg, "medidas": n_med, "informes": n_inf, "desde": desde, "tamano": self.base.tamano(),
                      "libre": self.espacio_libre()}
             self._cache_estado = (time.monotonic(), datos)
         modelo_estado = self.modelo.estado if self.modelo else "apagado"
@@ -255,6 +273,7 @@ class Memoria:
             c.execute("""UPDATE registros SET datos = json_remove(datos, '$.texto') WHERE grupo = 'voz'
                          AND hora < ? AND json_extract(datos, '$.texto') IS NOT NULL""", (ahora - 90 * tiempo.DIA_MS,))
             c.execute("DELETE FROM nonces WHERE caduca < ?", (ahora,))
+            informes_.limpiar(c)
         self.vigia.noche()
         self._copiar()
         self.gestor.noche()

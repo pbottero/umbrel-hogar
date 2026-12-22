@@ -334,10 +334,11 @@ def _quitar_aparatos(c, ids: set) -> set:
 def borrar(c, tipo: str, valor, zona_casa) -> int:
     """Borra lo pedido y todo rastro suyo: sujetos, medidas, catálogos, aparatos y sugerencias que lo nombran."""
     if tipo == "todo":
-        n = c.execute("SELECT (SELECT COUNT(*) FROM registros) + (SELECT COUNT(*) FROM medidas)").fetchone()[0]
+        n = c.execute("SELECT (SELECT COUNT(*) FROM registros) + (SELECT COUNT(*) FROM medidas)"
+                      " + (SELECT COUNT(*) FROM informes)").fetchone()[0]
         for tabla in ("registros", "medidas", "estados", "catalogos", "rutinas", "modelos", "sugerencias",
                       "silencios", "textos", "aparatos", "sujetos", "preferencias", "red_horas", "red_destinos",
-                      "red_presencia", "red_avisos", "red_aparatos"):
+                      "red_presencia", "red_avisos", "red_aparatos", "informes"):
             c.execute(f"DELETE FROM {tabla}")  # nombres fijos, no vienen de fuera
         return n
     claves, nombres = set(), set()
@@ -347,12 +348,13 @@ def borrar(c, tipo: str, valor, zona_casa) -> int:
         siguiente = tiempo.inicio_dia_ms(d + timedelta(days=1), zona_casa)  # el día puede durar 23 o 25 h
         n = c.execute("DELETE FROM registros WHERE dia=?", (valor,)).rowcount
         n += c.execute("DELETE FROM medidas WHERE hora >= ? AND hora < ?", (desde, siguiente)).rowcount
-        for tabla in ("red_horas", "red_presencia", "red_avisos"):
+        for tabla in ("red_horas", "red_presencia", "red_avisos", "informes"):
             n += c.execute(f"DELETE FROM {tabla} WHERE hora >= ? AND hora < ?", (desde, siguiente)).rowcount
     elif tipo == "aparato":
         tocados = {s for s, in c.execute("SELECT DISTINCT sujeto FROM registros WHERE aparato=? AND sujeto IS NOT NULL",
                                           (valor,))}
         n = c.execute("DELETE FROM registros WHERE aparato=?", (valor,)).rowcount
+        n += c.execute("DELETE FROM informes WHERE aparato=?", (valor,)).rowcount
         c.execute("DELETE FROM preferencias WHERE aparato=?", (valor,))
         tocados |= _quitar_aparatos(c, {valor})
         huerfanos = _sin_uso(c, tocados)
@@ -365,6 +367,7 @@ def borrar(c, tipo: str, valor, zona_casa) -> int:
         tocados = {s for s, in c.execute("SELECT DISTINCT sujeto FROM registros WHERE persona=? AND sujeto IS NOT NULL",
                                           (valor,))}
         n = c.execute("DELETE FROM registros WHERE persona=?", (valor,)).rowcount
+        n += c.execute("DELETE FROM informes WHERE persona=?", (valor,)).rowcount
         c.execute("DELETE FROM preferencias WHERE persona=?", (valor,))
         claves.add(valor)
         # Su nombre en los catálogos guardados, y su entrada en ellos.

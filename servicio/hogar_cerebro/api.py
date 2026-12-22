@@ -4,11 +4,12 @@ import re
 import threading
 from urllib.parse import parse_qsl
 
-from . import avisos, firma, guardia, validacion, vigia
+from . import avisos, firma, guardia, informes, validacion, vigia
 from .ha import SinPermiso
 from .red import Peticion, Respuesta, Rechazo, error, json_respuesta
 
-MAX_CUERPO = {"/v1/registros": 2 * 1024 * 1024, "/v1/catalogo": 1024 * 1024, "/v1/alarma/plano": 256 * 1024}
+MAX_CUERPO = {"/v1/registros": 2 * 1024 * 1024, "/v1/catalogo": 1024 * 1024, "/v1/alarma/plano": 256 * 1024,
+              "/v1/informes/guardar": informes.MAX_CUERPO}
 MAX_CUERPO_PEQUENO = 16 * 1024
 _RESPUESTA = re.compile(r"^/v1/sugerencias/([0-9a-fA-F-]{36})/respuesta$")
 _PREFERENCIA = re.compile(r"^/v1/sugerencias/([0-9a-fA-F-]{36})/preferencia$")
@@ -16,6 +17,7 @@ RUTAS = {"/v1/registros": "POST", "/v1/catalogo": "PUT", "/v1/sugerencias": "GET
          "/v1/estado": "GET", "/v1/borrar": "POST", "/v1/preferencias": "GET", "/v1/preferencias/quitar": "POST",
          "/v1/red": "GET", "/v1/red/aparato": "GET", "/v1/red/servicios": "GET", "/v1/red/aparatos": "POST",
          "/v1/red/normal": "POST", "/v1/red/bloquear": "POST",
+         "/v1/informes": "GET", "/v1/informes/guardar": "POST",
          "/v1/alarma": "GET", "/v1/alarma/plano": "PUT",
          "/v1/avisos": "GET", "/v1/avisos/aparato": "POST", "/v1/avisos/enviar": "POST"}
 # Un aviso de humo no espera a nadie: estas rutas no tocan la base de datos, que puede estar ocupada.
@@ -109,6 +111,11 @@ class Api:
                 return (200, ficha) if ficha else (404, {"error": "no existe"})
             if p.ruta == "/v1/red/servicios":
                 return 200, {"servicios": self.m.vigia.servicios()}
+            if p.ruta == "/v1/informes":
+                if "id" not in consulta:
+                    return 200, {"informes": self.m.informes()}
+                informe = self.m.informe(validacion.identificador(consulta["id"]))
+                return (200, {"informe": informe}) if informe else (404, {"error": "no existe"})
             if p.ruta == "/v1/alarma":
                 return 200, self.m.guardia.estado()
             if p.ruta == "/v1/avisos":
@@ -135,6 +142,9 @@ class Api:
                 return 200, {}
             if p.ruta == "/v1/registros":
                 return 200, self.m.registros(datos)
+            if p.ruta == "/v1/informes/guardar":
+                self.m.guardar_informe(informes.validar(datos))
+                return 200, {}
             if p.ruta == "/v1/catalogo":
                 return 200, self.m.catalogo(validacion.catalogo(datos))
             if p.ruta == "/v1/borrar":

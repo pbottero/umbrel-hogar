@@ -71,6 +71,12 @@ MIGRACIONES = [
         hora INTEGER NOT NULL, datos TEXT NOT NULL, estado TEXT NOT NULL, avisado INTEGER);
     CREATE INDEX red_avisos_aparato ON red_avisos(aparato, tipo, dominio);
     """,
+    # 4 (1.6.0): informes de lo que se le pidió a Hogar y no salió bien, 90 días
+    """
+    CREATE TABLE informes(
+        id TEXT PRIMARY KEY, hora INTEGER NOT NULL, aparato TEXT NOT NULL, persona TEXT, cuerpo TEXT NOT NULL) WITHOUT ROWID;
+    CREATE INDEX informes_hora ON informes(hora);
+    """,
 ]
 
 

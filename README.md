@@ -77,6 +77,12 @@ la última: es lo que enciende los avisos directos, y antes de eso Home Assistan
 
 Quien pide un aviso tiene que tener otra salida: `503` o ningún enviado quieren decir que aquí no se ha podido.
 
+## Informes de fallos
+
+La app manda aquí lo que se le pidió y no salió bien: la frase, qué intentó, qué contestó cada cosa y el error. Se ven en la
+página de la app, se descargan todos juntos y sirven para arreglar Hogar sin tener el aparato delante. Se guardan 90 días,
+500 como mucho, y se borran también con el día, la persona, el aparato o toda la memoria.
+
 ## Desarrollo
 
 Solo biblioteca estándar de Python 3.13, sin dependencias de Python. El certificado de la API y la firma de los avisos los hace

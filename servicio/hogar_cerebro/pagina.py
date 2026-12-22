@@ -54,6 +54,7 @@ MENSAJES = {"ok": ("Guardado.", False), "quitado": ("Conexión quitada.", False)
 DIRECCION_ADGUARD = "http://host.docker.internal:8095"
 RED = {"conectado": ("bien", "Conectado"), "conectando": ("ojo", "Conectando…"), "sin conexion": ("mal", "Sin conexión"),
        "sin permiso": ("mal", "Contraseña no válida"), "falta": ("ojo", "Sin conectar")}
+INFORMES = 20      # los que se ven en la página; en la descarga van todos
 DIRECCION = "http://host.docker.internal:8123"
 MODELO = {"apagado": "Apagado", "descargando": "Descargando", "listo": "Listo",
           "sin memoria": "En espera (poca memoria libre)", "error": "Error al preparar"}
@@ -114,9 +115,21 @@ def _boton(ruta: str, csrf: str, texto: str) -> str:
             f'<button class="cuidado">{texto}</button></form>')
 
 
+def _informe(i: dict, zona, ahora: datetime) -> str:
+    e_ = html.escape
+    fallos = i["errores"] + [f'{p["herramienta"]}: {p["resultado"]}' for p in i["pasos"] if p["fallo"]]
+    if i["resultado"] == "sin terminar":
+        fallos.append("Se quedó sin terminar.")
+    partes = (("Qué falló", fallos), ("Qué hizo", i["hecho"]), ("Qué contestó", i["respuestas"]))
+    datos = "".join(f'<div><dt>{t}</dt><dd>{"<br>".join(e_(x[:600]) for x in xs)}</dd></div>' for t, xs in partes if xs)
+    donde = " · ".join(x for x in (i["aparato"]["nombre"], _cuando(i["hora"], zona, ahora), i["version"]) if x)
+    return (f'<details><summary>{e_(i["texto"][:120] or "Sin texto")}</summary><small>{e_(donde)}</small>'
+            f'<dl class="datos">{datos}</dl></details>')
+
+
 def dibujar(e: dict, *, zona, direccion: str | None, clave: str, hogar: int | None, puerto: int, csrf: str,
             equipo: str, mensaje: str | None, adguard: tuple = (None, None), red: str = "falta",
-            sin_leer: tuple | list = ()) -> str:
+            sin_leer: tuple | list = (), informes: tuple | list = ()) -> str:
     e_ = html.escape
     ahora = datetime.fromtimestamp(tiempo.ahora_ms() / 1000, tz=zona)
     estado = e["ha"]["estado"]
@@ -196,6 +209,11 @@ def dibujar(e: dict, *, zona, direccion: str | None, clave: str, hogar: int | No
         n = avisos["aparatos"]
         av_texto = ("Los avisos salen por Home Assistant. Para que salgan de aquí falta la clave de Apple. "
                     f"Aparatos ya apuntados: {n}.")
+    n = e["informes"]
+    inf_corto = "Ninguno" if not n else f"{_numero(n)} guardado{'' if n == 1 else 's'}"
+    lista_informes = "".join(_informe(i, zona, ahora) for i in informes)
+    if n:
+        lista_informes += '<p><a href="/informes.json" download>Descargar todos</a></p>'
     # Mientras conecta, la página se vuelve a pedir sola (no hay JavaScript); en los demás casos no, por si se está escribiendo.
     refresco = '<meta http-equiv="refresh" content="4;url=/">' if estado == "esperando" and not problema else ""
     return f"""<!doctype html><html lang="es"><head><meta charset="utf-8">{refresco}
@@ -226,6 +244,8 @@ def dibujar(e: dict, *, zona, direccion: str | None, clave: str, hogar: int | No
 <li>En <b>Archivos</b> de Umbrel, copia <code>AuthKey.p8</code> y <code>apns.json</code> de la carpeta de avisos de Home Assistant.</li>
 <li>Pégalos en la carpeta <code>data/avisos</code> de Cerebro de Hogar. Cópialos, no los muevas: Home Assistant los sigue necesitando.</li></ol>
 <small>No abras la clave ni se la des a nadie: con ella se pueden mandar avisos a tus aparatos.</small></details></section>
+<section><div class="titulo"><h2>Informes</h2><span class="estado {"ojo" if n else "bien"}">{inf_corto}</span></div>
+<p class="suave">Lo que se le pidió a Hogar y no salió bien, de todos los aparatos. Se borran a los 90 días.</p>{lista_informes}</section>
 <section class="solo"><details><summary>Detalles técnicos</summary><dl class="datos">
 <div><dt>Versión</dt><dd>{e_(config.VERSION)}</dd></div>
 <div><dt>Medidas guardadas</dt><dd>{_numero(e["medidas"])}</dd></div>

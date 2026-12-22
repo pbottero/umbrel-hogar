@@ -50,7 +50,7 @@ pestaña Security de este repositorio (aviso privado de GitHub).
   arriba, pero quien ejecute código dentro del contenedor podría usarla para más.
 - **Quien tenga la clave `.p8` puede mandar avisos a los aparatos apuntados.** Está en el Umbrel, sin cifrar, y entra en
   sus copias de seguridad. Si se pierde, se revoca en la cuenta de Apple Developer.
-- **Nada se borra solo con el paso del tiempo** (salvo el texto de la voz y lo de la red, a los 90 días; dejar de
+- **Nada se borra solo con el paso del tiempo** (salvo el texto de la voz, los informes de fallos y lo de la red, a los 90 días; dejar de
   mirar un aparato borra lo suyo). La página y
   `/v1/estado` dicen cuánto ocupan los datos y cuánto espacio queda.
 - **Borrar** una persona, un aparato o un día lo quita de la base y de las copias propias del servicio. Las copias
