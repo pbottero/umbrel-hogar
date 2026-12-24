@@ -133,7 +133,7 @@ class Panel(ConPanel):
         _, _, html = self.pedir("GET", "/?m=ok")
         self.assertIn("Conectando con Home Assistant", html)
         self.assertIn('http-equiv="refresh"', html)
-        for estado, texto in (("conectado", "Está aprendiendo de tu casa"), ("sin conexion", "No llega a Home Assistant"),
+        for estado, texto in (("conectado", "Cerebro <span>aprendiendo</span>"), ("sin conexion", "No llega a Home Assistant"),
                               ("sin permiso", "Home Assistant no acepta el token")):
             self.memoria.conector.estado = estado
             _, _, html = self.pedir("GET", "/")

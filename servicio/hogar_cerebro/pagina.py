@@ -7,39 +7,42 @@ from datetime import datetime, timedelta
 from . import config, tiempo
 
 CSS = """
-:root{color-scheme:light;--fondo:#fff;--gris:#f2f2f7;--texto:#1c1c1e;--suave:#636366;--linea:#e5e5ea;
---naranja:#e8632b;--bien:#1f7a3d;--ojo:#b04a12;--mal:#c4281c}
+:root{color-scheme:light dark;--fondo:#e3e3e5;--ficha:#eeeef0;--pieza:#f9f9fa;--pista:#dcdcdf;--texto:#1c1c1e;--suave:#5c5c62;--tono:#77777d;
+--tinta:#2b2b2e;--sobre:#fff;--bien:#1f7a3d;--ojo:#9a3f0e;--mal:#b3241a}
+@media(prefers-color-scheme:dark){:root{--fondo:#0e0e10;--ficha:#18181a;--pieza:#212124;--pista:#2e2e32;--texto:#f5f5f7;--suave:#a0a0a7;--tono:#7d7d84;
+--tinta:#ececee;--sobre:#1c1c1e;--bien:#5bd07f;--ojo:#f0a070;--mal:#ff7b70}}
 *{box-sizing:border-box}
-body{font:17px/1.5 system-ui,sans-serif;background:var(--fondo);color:var(--texto);margin:0 auto;max-width:42rem;padding:2rem 1rem 3rem}
-header{display:flex;align-items:center;gap:1rem;margin:0 0 1.5rem}
-header img{width:64px;height:64px;border-radius:15px;box-shadow:0 0 0 1px var(--linea)}
-h1{font-size:1.5rem;line-height:1.2;margin:0}h2{font-size:1.15rem;line-height:1.3;margin:0}
-p{margin:.5rem 0}header p{margin:.15rem 0 0}.suave,small{color:var(--suave)}small{font-size:.88rem;display:block}
-section{background:var(--fondo);border:1px solid var(--linea);border-radius:20px;box-shadow:0 1px 6px #0000000a;padding:1.25rem;margin:0 0 1rem}
-.titulo{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.3rem 1rem}
-.estado{display:inline-flex;align-items:center;gap:.45rem;font-size:.95rem;font-weight:600}
-.estado::before{content:"";width:.6rem;height:.6rem;border-radius:50%;background:currentColor}
+body{font:17px/1.5 system-ui,sans-serif;background:var(--fondo);color:var(--texto);margin:0 auto;max-width:44rem;padding:2.5rem 1.25rem 4rem}
+header{display:flex;align-items:center;gap:1.1rem;margin:0 0 2rem}
+header img{width:64px;height:64px;border-radius:15px}
+h1{font-size:clamp(2rem,8vw,3rem);font-weight:500;letter-spacing:-.045em;line-height:1.05;margin:0}h1 span{color:var(--tono)}
+h2{font-size:1.3rem;font-weight:500;letter-spacing:-.025em;line-height:1.3;margin:0}
+p{margin:.5rem 0}.suave,small{color:var(--suave)}small{font-size:.88rem;display:block}
+section{background:var(--ficha);border-radius:30px;padding:1.4rem;margin:0 0 1.1rem}
+.titulo{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.4rem 1rem}
+.estado{display:inline-flex;align-items:center;gap:.5rem;font-size:.92rem;font-weight:600;background:var(--pieza);border-radius:20px;padding:.35rem .9rem}
+.estado::before{content:"";width:.55rem;height:.55rem;border-radius:50%;background:currentColor}
 .bien{color:var(--bien)}.ojo{color:var(--ojo)}.mal{color:var(--mal)}
-.cifras{display:grid;grid-template-columns:repeat(3,1fr);gap:.75rem;margin:1.1rem 0 0;padding:1.1rem 0 0;border-top:1px solid var(--linea)}
-.cifras div{display:flex;flex-direction:column-reverse;justify-content:flex-end}.cifras dt{color:var(--suave);font-size:.88rem;line-height:1.3}
-.cifras dd{margin:0;font-size:1.35rem;font-weight:650;font-variant-numeric:tabular-nums;line-height:1.3}
-.aviso{border:1px solid currentColor;border-radius:14px;padding:.75rem 1rem;margin:0 0 1rem;font-weight:600}
+.cifras{display:grid;grid-template-columns:repeat(3,1fr);gap:.6rem;margin:1.2rem 0 0}
+.cifras div{display:flex;flex-direction:column-reverse;justify-content:flex-end;background:var(--pieza);border-radius:22px;padding:.9rem 1rem}
+.cifras dt{color:var(--suave);font-size:.85rem;line-height:1.3}
+.cifras dd{margin:0;font-size:clamp(1.1rem,5vw,1.8rem);font-weight:500;letter-spacing:-.04em;font-variant-numeric:tabular-nums;line-height:1.3}
+.aviso{background:var(--pieza);border-radius:22px;padding:.9rem 1.2rem;margin:0 0 1.1rem;font-weight:600}
 ol{margin:.75rem 0;padding-left:1.4rem}li{margin:.35rem 0}a{color:inherit;text-underline-offset:.15em}
-label{display:block;font-weight:600;margin:1rem 0 .3rem}
-input{width:100%;min-height:46px;padding:.6rem .8rem;font:inherit;color:inherit;background:var(--fondo);border:1px solid #8e8e93;border-radius:12px}
-button{min-height:48px;margin-top:1rem;padding:.5rem 1.5rem;font:inherit;font-size:1.2rem;font-weight:700;border:0;border-radius:24px;background:var(--naranja);color:#fff;cursor:pointer}
-.cuidado{background:var(--gris);color:var(--mal);font-size:1rem;font-weight:600}
-details{border-top:1px solid var(--linea);margin-top:1rem}details+details{margin-top:0}details[open]{padding-bottom:1rem}
-section:not(.solo)>details:last-child{margin-bottom:-1.25rem}
-summary{display:flex;justify-content:space-between;align-items:center;min-height:50px;font-weight:600;cursor:pointer;list-style:none}
+label{display:block;font-weight:600;margin:1.1rem 0 .4rem}
+input{width:100%;min-height:50px;padding:.6rem 1.1rem;font:inherit;color:inherit;background:var(--fondo);border:1px solid var(--tono);border-radius:25px}
+button{min-height:52px;margin-top:1.1rem;padding:.5rem 1.7rem;font:inherit;font-weight:600;border:0;border-radius:26px;background:var(--tinta);color:var(--sobre);cursor:pointer}
+.cuidado{background:var(--pista);color:var(--mal)}
+details{background:var(--pieza);border-radius:22px;margin-top:.6rem;padding:0 1.1rem}details[open]{padding-bottom:1.1rem}
+summary{display:flex;justify-content:space-between;align-items:center;gap:1rem;min-height:54px;font-weight:600;cursor:pointer;list-style:none}
 summary::-webkit-details-marker{display:none}
-summary::after{content:"";width:.5rem;height:.5rem;margin:0 .3rem;border:solid var(--suave);border-width:0 2px 2px 0;transform:rotate(45deg)}
+summary::after{content:"";flex:none;width:.5rem;height:.5rem;margin:0 .3rem;border:solid var(--suave);border-width:0 2px 2px 0;transform:rotate(45deg)}
 [open]>summary::after{transform:rotate(225deg)}
-.solo{padding-top:0;padding-bottom:0}.solo>details{border:0;margin:0}
-:focus-visible{outline:3px solid var(--naranja);outline-offset:2px;border-radius:12px}
+.solo{padding:.6rem}.solo>details{margin:0}
+:focus-visible{outline:3px solid var(--tinta);outline-offset:3px;border-radius:22px}
 code{font:.92rem/1.6 ui-monospace,monospace;overflow-wrap:anywhere}
-.clave{display:block;padding:.8rem 1rem;background:var(--gris);border-radius:12px;-webkit-user-select:all;user-select:all}
-.datos{margin:0}.datos div{padding:.55rem 0;border-top:1px solid var(--linea)}.datos div:first-child{border:0}
+.clave{display:block;padding:.9rem 1.1rem;background:var(--fondo);border-radius:18px;-webkit-user-select:all;user-select:all}
+.datos{margin:0}.datos div{padding:.55rem 0;border-top:1px solid var(--pista)}.datos div:first-child{border:0}
 .datos dt{color:var(--suave);font-size:.88rem}.datos dd{margin:0}
 """
 # Mensaje de vuelta tras cada botón: texto y si es un problema.
@@ -71,6 +74,9 @@ CASA = {
     "falta": ("ojo", "Sin conectar", "Falta conectar Home Assistant",
               "Es de donde aprende: hasta que lo conectes, no recoge nada. Son dos minutos."),
 }
+
+# Detrás de «Cerebro», cómo está.
+TONO = {"conectado": "aprendiendo", "esperando": "conectando", "sin conexion": "sin conexión", "sin permiso": "sin permiso", "falta": "sin conectar"}
 
 
 def _numero(n) -> str:
@@ -220,10 +226,9 @@ def dibujar(e: dict, *, zona, direccion: str | None, clave: str, hogar: int | No
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Cerebro de Hogar</title>
 <link rel="icon" type="image/png" href="/icono.png"><link rel="apple-touch-icon" href="/icono.png">
 <style>{CSS}</style></head><body>
-<header><img src="/icono.png" alt="" width="64" height="64"><div><h1>Cerebro de Hogar</h1>
-<p class="suave">Aprende las costumbres de casa y propone ideas</p></div></header>
+<header><img src="/icono.png" alt="" width="64" height="64"><h1>Cerebro <span>{TONO[estado]}</span></h1></header>
 <main>{aviso}
-<section><h2 class="{color}">{titular}</h2><p>{explicacion}</p>{cifras}</section>
+<section>{"" if estado == "conectado" else f'<h2 class="{color}">{titular}</h2>'}<p>{explicacion}</p>{cifras}</section>
 <section><div class="titulo"><h2>Home Assistant</h2><span class="estado {color}">{corto}</span></div>
 <p class="suave">De aquí sale lo que pasa en casa. Solo lee y manda avisos: nunca enciende ni apaga nada.</p>{casa}</section>
 <section><div class="titulo"><h2>AdGuard</h2><span class="estado {red_color}">{red_corto}</span></div>
