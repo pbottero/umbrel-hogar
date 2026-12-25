@@ -420,6 +420,12 @@ class Conector(threading.Thread):
         for e in estados:
             if isinstance(e, dict) and isinstance(e.get("entity_id"), str):
                 self._previos[e["entity_id"]] = casa_ha.valor(e)
+        # Lo que quedó marcado y ahora no lo está (volvió mientras no se escuchaba, o es un mando sin estado).
+        vivos = [("vivo", casa_ha.sujeto(e)) for e in estados
+                 if isinstance(e, dict) and isinstance(e.get("entity_id"), str) and not casa_ha.callado(e)
+                 and casa_ha.util(e["entity_id"], e.get("attributes"))]
+        if vivos:
+            self.memoria.ingresar_ha(vivos)
 
     def _evento(self, evento: dict) -> None:
         tipo, datos = evento.get("event_type"), evento.get("data") or {}
@@ -452,8 +458,11 @@ class Conector(threading.Thread):
         lotes = []
         v = casa_ha.valor(nuevo)
         previo = self._previos.get(entidad, casa_ha.valor(viejo))
-        if nuevo.get("state") in ("unavailable", "unknown") and casa_ha.util(entidad, self._clases.get(entidad)):
-            lotes.append(("callado", casa_ha.sujeto(nuevo), hora))
+        if casa_ha.util(entidad, self._clases.get(entidad)):
+            if casa_ha.callado(nuevo):
+                lotes.append(("callado", casa_ha.sujeto(nuevo), hora))
+            elif nuevo.get("state") == "unknown":
+                lotes.append(("vivo", casa_ha.sujeto(nuevo)))
         if v is not None:
             if v != previo or entidad.startswith("scene."):
                 origen, nombre = self.contextos.origen(contexto)

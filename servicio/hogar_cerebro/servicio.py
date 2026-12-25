@@ -226,7 +226,7 @@ class Memoria:
                     sid = almacen.sujeto_id(c, lote[1])
                     c.execute("UPDATE sujetos SET callado_desde = COALESCE(callado_desde, ?) WHERE id = ?", (lote[2], sid))
             # Lo que vuelve a dar señales deja de estar callado.
-            vivos = {lote[1]["entidad"] for lote in lotes if lote[0] in ("registro", "medida")}
+            vivos = {lote[1]["entidad"] for lote in lotes if lote[0] in ("registro", "medida", "vivo")}
             for entidad in vivos:
                 c.execute("UPDATE sujetos SET callado_desde = NULL WHERE entidad = ? AND callado_desde IS NOT NULL",
                           (entidad,))

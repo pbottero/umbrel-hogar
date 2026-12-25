@@ -80,6 +80,13 @@ def util(entidad: str, atributos: dict | None) -> bool:
     return dominio in DOMINIOS
 
 
+def callado(estado: dict) -> bool:
+    """Si ha dejado de dar señales. Un mando (interruptor, luz, aire por infrarrojos…) puede estar siempre en «unknown»:
+    manda la orden y no sabe qué pasó. Eso no es quedarse sin pila; en un sensor, sí."""
+    s = estado.get("state")
+    return s == "unavailable" or s == "unknown" and _dominio(estado.get("entity_id", "")) in ("sensor", "binary_sensor")
+
+
 def sujeto(estado: dict) -> dict:
     a = estado.get("attributes") or {}
     entidad = estado["entity_id"]

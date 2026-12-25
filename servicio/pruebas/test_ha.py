@@ -329,3 +329,24 @@ class ConHomeAssistantFalso(ConServicio):
                                          "new_state": estado("sensor.temperatura_salon", "21",
                                                              {"device_class": "temperature"})})
         self.assertTrue(self.esperar(lambda: not self.filas("SELECT 1 FROM sujetos WHERE callado_desde IS NOT NULL")))
+
+    def test_un_mando_que_no_sabe_su_estado_no_esta_callado(self):
+        # Los aires por infrarrojos de SwitchBot están siempre en «unknown»: mandan y no saben qué pasó.
+        self.conectar()
+        marcados = "SELECT 1 FROM sujetos WHERE callado_desde IS NOT NULL"
+        self.ha.emitir("state_changed", {"entity_id": "switch.mando_aire",
+                                         "new_state": estado("switch.mando_aire", "unavailable")})
+        self.assertTrue(self.esperar(lambda: self.filas(marcados)))
+        self.ha.emitir("state_changed", {"entity_id": "switch.mando_aire",
+                                         "new_state": estado("switch.mando_aire", "unknown")})
+        self.assertTrue(self.esperar(lambda: not self.filas(marcados)))
+        # Una marca de una versión anterior se quita al volver a leer los estados.
+        with self.memoria.base.escribir() as c:
+            c.execute("UPDATE sujetos SET callado_desde = 1 WHERE entidad = 'switch.mando_aire'")
+        self.assertTrue(self.filas(marcados))
+        self.memoria.conector._estado_inicial([estado("switch.mando_aire", "unknown")])
+        self.assertFalse(self.filas(marcados))
+        # Un sensor sin lectura sí lo está.
+        self.ha.emitir("state_changed", {"entity_id": "sensor.temperatura_salon",
+                                         "new_state": estado("sensor.temperatura_salon", "unknown", {"device_class": "temperature"})})
+        self.assertTrue(self.esperar(lambda: self.filas(marcados)))
