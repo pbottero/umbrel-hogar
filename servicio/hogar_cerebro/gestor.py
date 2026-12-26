@@ -135,6 +135,7 @@ class Gestor:
         cands = self._permitidas(self._ahora(ahora) + self._raros(ahora), ahora)
         self._resolver(ahora, cands)
         self.publicar(cands, ahora)
+        self._al_dia(cands)
         self.avisar(ahora)
 
     def _permitidas(self, cands: list[Candidato], ahora: int) -> list[Candidato]:
@@ -399,6 +400,19 @@ class Gestor:
                 if clave not in vigentes:
                     c.execute("UPDATE sugerencias SET estado='resuelta' WHERE id=?", (sid,))
 
+    def _al_dia(self, cands: list[Candidato]) -> None:
+        """Lo que se quedó encendido de madrugada se avisa por la mañana: dice las horas que lleva entonces, no las de cuando se vio."""
+        lleva = {x.clave: textos.redactar(x) for x in cands if x.clase == "duracion"}
+        if not lleva:
+            return
+        with self.base.escribir() as c:
+            for sid, clave, cuerpo in c.execute("SELECT id, clave, cuerpo FROM sugerencias WHERE estado='viva' AND avisada IS NULL "
+                                                "AND respuesta IS NULL AND tipo='raro'").fetchall():
+                s = json.loads(cuerpo)
+                if clave in lleva and s["titulo"] != lleva[clave]["titulo"]:
+                    s.update({"titulo": lleva[clave]["titulo"], "detalle": lleva[clave]["detalle"], "redactada": "plantilla"})
+                    c.execute("UPDATE sugerencias SET cuerpo=? WHERE id=?", (json.dumps(s, ensure_ascii=False), sid))
+
     # ---------------------------------------------------------------- respuestas y avisos
     def responder(self, sid: str, r: dict) -> bool:
         ahora = tiempo.ahora_ms()
@@ -457,9 +471,14 @@ class Gestor:
         with self.base.leer() as c:
             enviados = c.execute("SELECT COUNT(*) FROM sugerencias WHERE avisada >= ? AND importancia < 3",
                                  (hoy,)).fetchone()[0]
+            detectores_ = {f[0] for f in c.execute("SELECT clave, clase FROM sujetos") if f[1] in SEGURIDAD}
             pendientes = c.execute("SELECT id, tipo, importancia, cuerpo, creada FROM sugerencias WHERE estado='viva' "
                                    "AND avisada IS NULL AND respuesta IS NULL ORDER BY importancia DESC, creada").fetchall()
         for sid, tipo, importancia, cuerpo, creada in pendientes:
+            s = json.loads(cuerpo)
+            # Lo que no da señales se ve en la app; al móvil, solo si es un detector (humo, gas, agua…).
+            if s.get("clave", "").startswith("callado|") and not detectores_ & set(s.get("sujetos", [])):
+                continue
             if importancia < 3:
                 if silencio or enviados >= MAX_AVISOS_DIA:
                     continue
@@ -467,7 +486,6 @@ class Gestor:
                     continue  # se da un margen por si ya se ve en la app
                 if tipo in ("rutina", "cambio") and not 18 <= local.hour < 21:
                     continue
-            s = json.loads(cuerpo)
             if self.m.avisar({"clave": f"sugerencia:{sid}", "titulo": s["titulo"], "cuerpo": s["detalle"],
                               "categoria": "seguridad" if importancia >= 3 else "ideas", "urgente": importancia >= 3}):
                 with self.base.escribir() as c:

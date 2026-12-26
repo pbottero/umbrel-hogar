@@ -1,6 +1,7 @@
 import json
 import uuid
 from datetime import datetime
+from unittest import mock
 
 from hogar_cerebro import almacen, preferencias, tiempo
 from hogar_cerebro.detectores import Candidato
@@ -178,3 +179,35 @@ class Preferencias(ConServicio):
             with self.memoria.base.leer() as c:
                 hasta = c.execute("SELECT hasta FROM silencios WHERE parte=?", (f"{clase}|luz.0",)).fetchone()[0]
             self.assertAlmostEqual((hasta - tiempo.ahora_ms()) / tiempo.DIA_MS, dias, delta=0.1)
+
+    def avisados(self, ahora: int) -> list[str]:
+        with mock.patch.object(self.memoria, "avisar", return_value=True) as avisar:
+            self.memoria.gestor.avisar(ahora)
+        return [x[0][0]["titulo"] for x in avisar.call_args_list]
+
+    def a_las_diez(self) -> int:
+        """Las diez del día en que se corre la prueba, siempre después de publicar."""
+        ahora = tiempo.local(tiempo.ahora_ms(), self.memoria.zona())
+        return int(ahora.replace(hour=10, minute=0, second=0).timestamp() * 1000) + tiempo.DIA_MS
+
+    def test_lo_callado_no_va_al_movil_salvo_un_detector(self):
+        with self.memoria.base.escribir() as c:
+            humo = almacen.sujeto_id(c, {"clave": "binary_sensor.humo", "nombre": "Humo", "tipo": "binary_sensor", "clase": "smoke"})
+        self.publicar(self.cand(clase="callado", accion=None, valor=None),
+                      self.cand(clase="callado", accion=None, valor=None, partes=["callado|binary_sensor.humo"], sujetos=[humo],
+                                datos={"nombres": ["Humo"], "lleva": 2 * tiempo.DIA_MS}),
+                      self.cand(1))
+        self.assertEqual(len(self.memoria.gestor.vivas()), 3)     # en la app salen las tres
+        titulos = self.avisados(self.a_las_diez())
+        self.assertEqual(len(titulos), 2)
+        self.assertEqual([t for t in titulos if "señales" in t], [t for t in titulos if "Humo" in t or "humo" in t])
+
+    def test_lo_encendido_de_noche_se_avisa_con_las_horas_de_entonces(self):
+        self.publicar(self.cand())
+        despues = self.cand(datos={"nombres": ["Luz 0"], "lleva": 11 * 3_600_000, "normal": 1_800_000, "vacia": False})
+        self.memoria.gestor._al_dia([despues])
+        titulo, = self.avisados(self.a_las_diez())
+        self.assertIn("11 horas", titulo)
+        # Ya avisado, no se cambia.
+        self.memoria.gestor._al_dia([self.cand()])
+        self.assertIn("11 horas", self.memoria.gestor.vivas()[0]["titulo"])

@@ -110,9 +110,12 @@ def aviso(v) -> dict:
         raise Invalido("hora no válida")
     if urgente not in (True, False):                # también 0 y 1
         raise Invalido("urgente no válido")
+    if v.get("callado", False) not in (True, False):
+        raise Invalido("callado no válido")
     return {"categoria": categoria, "clave": texto(v.get("clave"), 120, True, "clave"),
             "titulo": texto(v.get("titulo"), 150, True, "titulo"), "cuerpo": texto(v.get("cuerpo"), 800, nombre="cuerpo") or "",
-            "urgente": bool(urgente), "persona": texto(v.get("persona"), 100, nombre="persona"), "hora": hora}
+            "urgente": bool(urgente), "persona": texto(v.get("persona"), 100, nombre="persona"), "hora": hora,
+            "callado": bool(v.get("callado", False))}
 
 
 # ---------------------------------------------------------------- hablar con Apple
@@ -336,7 +339,7 @@ class Avisos:
                 continue
             if a["categoria"] == "personas" and a["persona"] and f"yo={a['persona']}" in partes:
                 continue                                # tus propias llegadas no se avisan
-            tocan.append((nombre, d, carga(a, en_silencio(d["avisos"], hora) and not a["urgente"])))
+            tocan.append((nombre, d, carga(a, (a.get("callado") or en_silencio(d["avisos"], hora)) and not a["urgente"])))
 
         def uno(caso) -> tuple[str, bool | None]:
             nombre, d, cuerpo = caso
