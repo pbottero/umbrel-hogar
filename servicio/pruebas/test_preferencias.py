@@ -154,3 +154,27 @@ class Preferencias(ConServicio):
         self.pedir(s["id"], callar=5, persona="ana")
         self.assertEqual(self.cliente.pedir("POST", "/v1/borrar", {"confirmar": "BORRAR", "persona": "ana"})[0], 200)
         self.assertEqual(self.lista()["preferencias"], [])
+
+    def test_una_bateria_que_no_cambia_no_esta_callada(self):
+        """La pila de un mando da la misma cifra semanas: solo lo que mide a menudo se echa de menos."""
+        ahora = tiempo.ahora_ms()
+        with self.memoria.base.escribir() as c:
+            pila = almacen.sujeto_id(c, {"clave": "sensor.pila", "nombre": "Pila", "tipo": "sensor", "clase": "battery"})
+            termo = almacen.sujeto_id(c, {"clave": "sensor.termo", "nombre": "Termo", "tipo": "sensor", "clase": "temperature"})
+            for sid, metrica in ((pila, "battery"), (termo, "temperature")):
+                c.execute("INSERT INTO medidas(sujeto, metrica, hora, valor) VALUES(?,?,?,?)", (sid, metrica, ahora - 5 * tiempo.DIA_MS, 80))
+        self.memoria.ha_conectado_desde = lambda: ahora - tiempo.DIA_MS
+        with self.memoria.base.leer() as c:
+            cosas = self.memoria.gestor._cosas(c)
+        self.assertEqual(cosas[pila][5], "battery")
+        latidos = {"latidos": {str(pila): 3_600_000, str(termo): 3_600_000}}
+        callados = [x.sujetos for x in self.memoria.gestor._raros_lentos(ahora, latidos, cosas) if x.clase == "callado"]
+        self.assertEqual(callados, [[termo]])
+
+    def test_enterado_de_lo_callado_dura_un_mes(self):
+        for clase, dias in (("callado", 30), ("duracion", 20 / 24)):
+            s = self.publicar(self.cand(clase=clase))[0]
+            self.contestar(s["id"], respuesta="si")
+            with self.memoria.base.leer() as c:
+                hasta = c.execute("SELECT hasta FROM silencios WHERE parte=?", (f"{clase}|luz.0",)).fetchone()[0]
+            self.assertAlmostEqual((hasta - tiempo.ahora_ms()) / tiempo.DIA_MS, dias, delta=0.1)
