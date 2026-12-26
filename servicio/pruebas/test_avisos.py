@@ -98,6 +98,13 @@ class Envio(ConApple):
         self.assertEqual((cabeceras["apns-topic"], cabeceras["apns-priority"]), (FICHA["topic"], "10"))
         self.comprobar_pase(cabeceras["authorization"].removeprefix("bearer "))
 
+    def test_callado_llega_sin_sonar_y_lo_urgente_suena_siempre(self):
+        self.apuntar(ficha(1))
+        for cambios, suena in (({"urgente": 0, "callado": True}, False), ({"urgente": 0, "titulo": "b"}, True),
+                               ({"callado": True, "titulo": "c"}, True)):
+            self.assertEqual(self.enviar(humo(**cambios))[0], 200)
+            self.assertEqual("sound" in self.apple.vistos[-1][2]["aps"], suena, cambios)
+
     def test_los_botones_van_con_la_clave(self):
         for clave, botones in (("plantas:hoy", "plantas"), ("atenta:pregunta:a1", "atenta"), ("atenta:hecho:a1", "atenta-hecho"),
                                ("atenta:visto:a1", None), ("puerta:x", None)):
@@ -296,6 +303,12 @@ class Reparto(unittest.TestCase):
         for hora, callado in (("23:00", True), ("07:59", True), ("08:00", False), ("22:59", False)):
             self.assertEqual(avisos.en_silencio("ideas,silencio=23:00-08:00", hora), callado, hora)
         self.assertFalse(avisos.en_silencio("ideas", "03:00"))
+
+    def test_callado_solo_si_se_pide(self):
+        self.assertFalse(avisos.aviso(humo())["callado"])
+        self.assertTrue(avisos.aviso(humo(callado=True))["callado"])
+        with self.assertRaises(avisos.Invalido):
+            avisos.aviso(humo(callado="sí"))
 
     def test_firma_rara(self):
         with self.assertRaises(ValueError):
