@@ -272,7 +272,8 @@ class Gestor:
             for sid_texto, latido in mod.get("latidos", {}).items():
                 sid, f = int(sid_texto), cosas.get(int(sid_texto))
                 ultima = ultimas.get(sid)
-                if f and ultima and ahora - ultima > max(tiempo.DIA_MS, 3 * latido):
+                # Una batería puede pasar semanas con la misma cifra: si se va de verdad, Home Assistant lo dice (`callado_desde`).
+                if f and f[5] != "battery" and ultima and ahora - ultima > max(tiempo.DIA_MS, 3 * latido):
                     salida.append(Candidato(tipo="raro", clase="callado", partes=[f"callado|{f[1]}"], sujetos=[sid],
                                             fuerza=0.6, datos={"nombres": [f[2] or f[1]], "lleva": ahora - ultima}))
             for sid, f in cosas.items():
@@ -437,7 +438,9 @@ class Gestor:
             nunca = 1
         elif respuesta == "si":
             sies += 1
-            hasta = ahora + (20 * 3_600_000 if tipo in ("ahora", "raro") else 30 * tiempo.DIA_MS)
+            # Lo que no da señales no se arregla en un día: enterado es enterado.
+            corto = tipo in ("ahora", "raro") and not parte.startswith("callado|")
+            hasta = ahora + (20 * 3_600_000 if corto else 30 * tiempo.DIA_MS)
         elif respuesta == "caducada":
             noes += 0.25
             hasta = ahora + tiempo.DIA_MS
