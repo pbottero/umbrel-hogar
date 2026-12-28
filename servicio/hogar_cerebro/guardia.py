@@ -8,6 +8,9 @@ Dos clases de ojos, ninguno dentro de los cuartos:
 - `radar`: da la posición. Se sabe junto a qué puerta desaparece.
 Lo visto y lo deducido van siempre separados (`pasos` y `puede`).
 
+Hay alarmas que suenan y no se lo dicen a nadie. Por eso no se espera solo a que lo cuente: con ella puesta en «fuera»,
+moverse por casa y no quitarla enseguida ya es motivo de aviso (`motivo`: «movimiento», y no «alarma»: no se dice que suene).
+
 Medidas en metros; y crece hacia abajo; ángulos en grados, 0 a la derecha y 90 abajo.
 """
 
@@ -27,6 +30,10 @@ AVISO_S = 8                  # como mucho un aviso nuevo cada tanto
 JUNTO_A_PUERTA = 1.1         # metros
 MISMA_PERSONA = 1.2          # dos radares que ven el mismo punto ven a la misma persona
 MEDIO_ANGULO = 50
+SALIDA_MS = 90_000           # al ponerla hay que poder salir de casa
+GRACIA_MS = 30_000           # y al volver, quitarla
+CALMA_MS = 10 * 60_000       # un aviso por movimiento se cierra solo si nadie se mueve más
+AVISO_MOVIMIENTO_S = 60      # sin alarma sonando se cuenta con más calma
 MAX_PASOS, MAX_RUTA, INFORMES, DIAS = 200, 600, 10, 30
 CLAVE_AVISO = "alarma:triggered"   # la misma que usa la app: si avisan los dos, llega uno
 _ENTIDAD = re.compile(r"^[a-z_]{1,40}\.[a-z0-9_]{1,200}$")
@@ -112,6 +119,7 @@ def validar(d) -> dict:
         raise Invalido("dos sensores con la misma zona")
     return {"habitaciones": cuartos, "puertas": puertas, "sensores": sensores,
             "alarma": _entidad(d.get("alarma"), "alarma"), "puesta": _entidad(d.get("puesta"), "puesta", True),
+            "fuera": _entidad(d.get("fuera"), "fuera", True),
             "robot": _entidad(d.get("robot"), "robot", True), "avisar": d.get("avisar") is True}
 
 
@@ -227,6 +235,8 @@ class Guardia:
         self._recientes: deque = deque(maxlen=100)
         self._pistas: dict[tuple, dict] = {}     # (zona, objetivo) → última posición
         self._puesta_desde: int | None = None
+        self._fuera_desde: int | None = None
+        self._sospecha: dict | None = None       # {"desde", "causa"}: movimiento con la alarma puesta, aún sin quitarla
         self._dicho, self._dicho_en, self._mandando = "", float("-inf"), False
         self._cargar()
 
@@ -239,7 +249,7 @@ class Guardia:
         self._movimiento = {s["entidad"]: s for s in p.get("sensores", []) if s["tipo"] == "movimiento"}
         self._ejes = {e: (s, i) for s in p.get("sensores", []) if s["tipo"] == "radar"
                       for i, par in enumerate(s["objetivos"]) for e in par}
-        self._sigue = set(self._puertas) | set(self._movimiento) | set(self._ejes) | {p.get("alarma"), p.get("puesta"), p.get("robot")}
+        self._sigue = set(self._puertas) | set(self._movimiento) | set(self._ejes) | {p.get("alarma"), p.get("puesta"), p.get("fuera"), p.get("robot")}
         self._sigue.discard(None)
 
     def configurar(self, plano: dict) -> None:
@@ -270,7 +280,7 @@ class Guardia:
             self._cargar()
             for lo_visto in (self._pistas, self._estados, self._recientes):
                 lo_visto.clear()
-            self._puesta_desde = None
+            self._puesta_desde = self._fuera_desde = self._sospecha = None
 
     def olvidar(self) -> None:
         """Con «borrar todo» se van los recorridos. El plano se queda: sin él no habría vigilancia."""
@@ -307,6 +317,8 @@ class Guardia:
                 self._paso(p["habitaciones"][0], "puerta", p["nombre"] or p["habitaciones"][0], ahora, p["x"], p["y"])
             elif entidad == self.plano["puesta"] and antes == "off" and valor == "on":
                 self._puesta_desde = ahora
+            elif entidad == self.plano.get("fuera") and antes == "off" and valor == "on":
+                self._fuera_desde = ahora
             self._mirar_alarma(ahora)
             self._deducir(ahora)
 
@@ -328,21 +340,65 @@ class Guardia:
         if not self.plano:
             return
         valor = self._vale(self.plano["alarma"])
-        if valor in ("on", "triggered") and self.informe is None:
-            desde = max(ahora - ANTES_MS, self._puesta_desde or 0, *(i["fin"] or 0 for i in self.informes), 0)
-            self.informe = {"id": str(uuid.uuid4()), "desde": ahora, "fin": None, "pasos": [], "ruta": [], "puede": [],
-                            "fuera": False, "seguro": False, "aviso": None}
-            self.informes.insert(0, self.informe)
-            for paso in [p for p in self._recientes if p["desde"] >= desde]:
-                self.informe["pasos"].append(dict(paso))
-            self._dicho = ""
-            self._guardar(ahora)
-            self._contar(primero=True)
-        elif valor is not None and valor not in ("on", "triggered") and self.informe is not None:
-            self.informe["fin"] = ahora
-            self.informe = None
-            self._pistas.clear()
-            self._guardar(ahora)
+        if valor in ("on", "triggered"):
+            self._sospecha = None
+            if self.informe is None:
+                self._empezar("alarma", ahora)
+            elif self.informe.get("motivo") == "movimiento":
+                self.informe["motivo"] = "alarma"     # ahora sí suena: se dice, aunque el recorrido sea el mismo
+                self._dicho = ""
+                self._guardar(ahora)
+                self._contar(primero=True)
+            return
+        if self.informe is not None and self.informe.get("motivo") == "movimiento":
+            ultimo = max([self.informe["desde"], *(p["ultimo"] for p in self.informe["pasos"])])
+            if not self._cuenta(self.informe["causa"]) or ahora - ultimo >= CALMA_MS and not self._alguien():
+                self._acabar(ahora)
+        elif valor is not None and self.informe is not None:
+            self._acabar(ahora)
+        if self._sospecha and not self._cuenta(self._sospecha["causa"]):
+            self._sospecha = None
+        if self._sospecha and self.informe is None and ahora - self._sospecha["desde"] >= GRACIA_MS:
+            causa, self._sospecha = self._sospecha["causa"], None
+            self._empezar("movimiento", ahora, causa)
+
+    def _empezar(self, motivo: str, ahora: int, causa: str | None = None) -> None:
+        antes = [self._puesta_desde or 0, *(i["fin"] or 0 for i in self.informes), 0]
+        if motivo == "movimiento":
+            antes.append((self._fuera_desde or 0) if causa != "puerta" else 0)
+        desde = max(ahora - ANTES_MS, *antes)
+        self.informe = {"id": str(uuid.uuid4()), "desde": ahora, "fin": None, "pasos": [], "ruta": [], "puede": [],
+                        "fuera": False, "seguro": False, "aviso": None, "motivo": motivo, "causa": causa}
+        self.informes.insert(0, self.informe)
+        for paso in [p for p in self._recientes if p["desde"] >= desde]:
+            self.informe["pasos"].append(dict(paso))
+        self._dicho = ""
+        self._guardar(ahora)
+        self._contar(primero=True)
+
+    def _acabar(self, ahora: int) -> None:
+        self.informe["fin"] = ahora
+        self.informe = None
+        self._pistas.clear()
+        self._guardar(ahora)
+
+    # ------------------------------------------------ puesta, y alguien se mueve
+    def _cuenta(self, causa: str) -> bool:
+        """Con la alarma en «fuera», cualquier cosa; de noche o en casa la familia se mueve, y solo cuenta abrir una entrada."""
+        puesta, fuera = self._vale(self.plano["puesta"]), self._vale(self.plano.get("fuera"))
+        if puesta == "off":
+            return False       # los dos interruptores no llegan a la vez: quitarla manda
+        return fuera == "on" or causa == "puerta" and puesta == "on"
+
+    def _sospechar(self, causa: str, ahora: int) -> None:
+        if self._sospecha is not None or self.informe is not None or not self._cuenta(causa):
+            return
+        if ahora - max(self._puesta_desde or 0, self._fuera_desde or 0) < SALIDA_MS:
+            return
+        self._sospecha = {"desde": ahora, "causa": causa}
+
+    def _alguien(self) -> bool:
+        return any(self._vale(e) == "on" for e in self._movimiento) or any(p["perdida"] is None for p in self._pistas.values())
 
     def _guardar(self, ahora: int) -> None:
         self.informes[:] = [i for i in self.informes if i["desde"] > ahora - DIAS * tiempo.DIA_MS][:INFORMES]
@@ -357,6 +413,8 @@ class Guardia:
         self._recientes.append(paso)
         i = self.informe
         if i is None:
+            if not paso["robot"]:
+                self._sospechar(causa, ahora)
             return
         if not paso["robot"]:
             i["puede"], i["fuera"], i["seguro"] = [], False, False
@@ -449,11 +507,14 @@ class Guardia:
             self._contar()
 
     def latido(self, ahora: int | None = None) -> None:
-        """Dos veces por segundo mientras suena: lo que depende del paso del tiempo."""
-        if self.informe is None:
+        """Dos veces por segundo mientras pasa algo: lo que depende del paso del tiempo."""
+        if self.informe is None and self._sospecha is None:
             return
+        ahora = ahora or tiempo.ahora_ms()
         with self._cerrojo:
-            self._deducir(ahora or tiempo.ahora_ms())
+            if self._sospecha or self.informe and self.informe.get("motivo") == "movimiento":
+                self._mirar_alarma(ahora)
+            self._deducir(ahora)
             self._contar()
 
     def bucle(self) -> None:
@@ -469,7 +530,8 @@ class Guardia:
         if i is None or not self.plano["avisar"] or self._mandando:
             return
         texto = frase(i)
-        if texto == self._dicho or not primero and time.monotonic() - self._dicho_en < AVISO_S:
+        if texto == self._dicho or not primero and time.monotonic() - self._dicho_en < (
+                AVISO_MOVIMIENTO_S if i.get("motivo") == "movimiento" else AVISO_S):
             return
         self._mandando, self._dicho_en = True, time.monotonic()
         # Fuera del hilo que escucha: mandar el aviso no puede retrasar lo siguiente que pase.
@@ -479,7 +541,8 @@ class Guardia:
         """`aviso` dice cómo fue el último: si no consta que ha llegado, la app lo manda también por su cuenta."""
         aviso = "fallo"
         try:
-            dicho = self.m.avisar({"categoria": "alarma", "clave": CLAVE_AVISO, "titulo": "¡Ha saltado la alarma!",
+            titulo = "Movimiento con la alarma puesta" if informe.get("motivo") == "movimiento" else "¡Ha saltado la alarma!"
+            dicho = self.m.avisar({"categoria": "alarma", "clave": CLAVE_AVISO, "titulo": titulo,
                                    "cuerpo": texto, "urgente": True})
             if dicho:
                 self._dicho = texto   # si falla, `latido` lo reintenta
