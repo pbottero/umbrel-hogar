@@ -68,6 +68,88 @@ class Base(ConServicio):
         return self.g.informes[0]
 
 
+class AlarmaMuda(Base):
+    """La alarma suena y no se lo dice a nadie (28-12-2026): se nota por quien se mueve con ella puesta."""
+    plano = {**PLANO, "fuera": "input_boolean.fuera"}
+
+    def fuera(self):
+        self.pasa("input_boolean.puesta", "on")
+        self.pasa("input_boolean.fuera", "on")
+
+    def avisado(self, cuantos=1):
+        limite = time.monotonic() + 2
+        while (len(self.avisos) < cuantos or self.g._mandando) and time.monotonic() < limite:
+            time.sleep(0.01)
+        self.assertEqual(len(self.avisos), cuantos)
+        return self.avisos[-1]
+
+    def test_lo_del_28_de_diciembre(self):
+        """Tres horas fuera, movimiento en el pasillo y casi un minuto hasta quitarla: a los treinta segundos, aviso."""
+        self.fuera()
+        self.pasa("binary_sensor.m1", "on", 3 * 3600)
+        self.espera(20)
+        self.assertEqual(self.g.informes, [])
+        self.espera(10)
+        a = self.avisado()
+        self.assertEqual((a["titulo"], a["urgente"], self.i["motivo"]), ("Movimiento con la alarma puesta", True, "movimiento"))
+        self.assertIn("en la entrada", a["cuerpo"])
+        self.assertTrue(self.g.estado()["sonando"])
+        self.pasa("input_boolean.puesta", "off", 25)
+        self.assertIsNotNone(self.i["fin"])
+
+    def test_llegar_y_quitarla_no_avisa(self):
+        self.fuera()
+        self.pasa("binary_sensor.m1", "on", 3600)
+        self.pasa("input_boolean.puesta", "off", 20)
+        self.espera(60)
+        self.assertEqual((self.g.informes, self.avisos), ([], []))
+
+    def test_ponerla_y_salir_no_avisa(self):
+        self.fuera()
+        self.pasa("binary_sensor.m1", "on", 60)
+        self.espera(120)
+        self.assertEqual(self.g.informes, [])
+
+    def test_de_noche_moverse_no_cuenta_y_abrir_la_calle_si(self):
+        self.pasa("input_boolean.puesta", "on")
+        self.pasa("binary_sensor.m1", "on", 3600)
+        self.espera(60)
+        self.assertEqual(self.g.informes, [])
+        self.pasa("binary_sensor.puerta_cocina", "on")
+        self.espera(31)
+        self.assertEqual(self.i["motivo"], "movimiento")
+
+    def test_el_robot_no_avisa(self):
+        self.fuera()
+        self.pasa("vacuum.robot", "cleaning", 3600)
+        self.pasa("binary_sensor.m1", "on")
+        self.espera(60)
+        self.assertEqual(self.g.informes, [])
+
+    def test_si_luego_dice_que_suena_se_vuelve_a_avisar(self):
+        self.fuera()
+        self.pasa("binary_sensor.m1", "on", 3600)
+        self.espera(31)
+        self.avisado()
+        self.salta()
+        self.assertEqual(self.avisado(2)["titulo"], "¡Ha saltado la alarma!")
+        self.assertEqual((len(self.g.informes), self.i["motivo"]), (1, "alarma"))
+
+    def test_se_cierra_solo_si_nadie_se_mueve(self):
+        self.fuera()
+        self.pasa("binary_sensor.m1", "on", 3600)
+        self.espera(31)
+        self.espera(700)
+        self.assertIsNone(self.i["fin"])       # sigue viendo a alguien
+        self.pasa("binary_sensor.m1", "off")
+        self.espera(1)
+        self.assertIsNotNone(self.i["fin"])
+
+    def test_sin_el_interruptor_de_fuera_todo_sigue_como_antes(self):
+        plano = guardia.validar(copy.deepcopy(PLANO))
+        self.assertIsNone(plano["fuera"])
+
+
 class ConMovimiento(Base):
     def test_como_se_dice_cada_sitio(self):
         self.assertEqual([guardia._en(s) for s in ("Cocina", "Baño de Ana", "Ana")], ["en la cocina", "en el baño de Ana", "en Ana"])
