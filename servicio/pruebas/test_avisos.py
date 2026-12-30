@@ -107,9 +107,30 @@ class Envio(ConApple):
 
     def test_los_botones_van_con_la_clave(self):
         for clave, botones in (("plantas:hoy", "plantas"), ("atenta:pregunta:a1", "atenta"), ("atenta:hecho:a1", "atenta-hecho"),
-                               ("atenta:visto:a1", None), ("puerta:x", None)):
+                               ("atenta:visto:a1", None), ("puerta:x", None), ("alarma:triggered", "alarma"),
+                               ("alarma:foto:camera.x", "alarma"), ("alarma:off", None)):
             aps = json.loads(avisos.carga(avisos.aviso(humo(clave=clave)), False))["aps"]
             self.assertEqual(aps.get("category"), botones, clave)
+
+    def test_la_alarma_suena_segun_el_aparato(self):
+        def aps(partes, **cambios):
+            pedido = humo(categoria="alarma", **{"clave": "alarma:triggered", **cambios})
+            return json.loads(avisos.carga(avisos.aviso(pedido), False, partes))["aps"]
+        fuerte = {"critical": 1, "name": "alarma.caf", "volume": 1.0}
+        for partes, sonido, nivel in (([], "default", "time-sensitive"), (["sirena"], "alarma.caf", "time-sensitive"),
+                                      (["sirena", "critico"], fuerte, "critical")):
+            r = aps(partes)
+            self.assertEqual((r["sound"], r["interruption-level"]), (sonido, nivel), partes)
+        for r in (aps(["sirena", "critico"], urgente=0), aps(["sirena", "critico"], clave="alarma:off")):
+            self.assertEqual(r["sound"], "default")
+            self.assertNotEqual(r["interruption-level"], "critical")
+        r = json.loads(avisos.carga(avisos.aviso(humo()), False, ["sirena", "critico"]))["aps"]
+        self.assertEqual(r["sound"], {**fuerte, "name": "default"})
+
+    def test_al_repartir_cuenta_lo_que_dijo_cada_uno(self):
+        self.apuntar(ficha(1), ficha(2, TODO + ",sirena"))
+        self.enviar(humo(categoria="alarma", clave="alarma:triggered"))
+        self.assertEqual({t[-1]: c["aps"]["sound"] for t, _, c in self.apple.vistos}, {"1": "default", "2": "alarma.caf"})
 
     def comprobar_pase(self, pase: str):
         def des(t):
