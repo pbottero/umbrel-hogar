@@ -40,7 +40,9 @@ REPETIDO_S = 45
 # Lo que cada uno puede quitarse en Hogar › Ajustes › Avisos. El mismo reparto que hace Home Assistant.
 ELEGIBLES = {"personas", "alarma", "puertas", "encendido", "ideas"}
 # Los que llevan botones propios, según cómo empieza su clave. También en los dos sitios.
-BOTONES = {"humo:": "humo", "plantas:": "plantas", "atenta:pregunta:": "atenta", "atenta:hecho:": "atenta-hecho"}
+BOTONES = {"humo:": "humo", "plantas:": "plantas", "atenta:pregunta:": "atenta", "atenta:hecho:": "atenta-hecho",
+           "alarma:triggered": "alarma", "alarma:foto:": "alarma"}
+SALTA = "alarma:triggered"      # la clave de que alguien ha entrado: la única con sirena
 _DISPOSITIVO = re.compile(r"[A-Za-z0-9-]{1,40}")
 _TOKEN = re.compile(r"[0-9a-f]{32,200}")
 _CATEGORIA = re.compile(r"[a-z][a-z0-9_-]{0,29}")
@@ -77,11 +79,17 @@ def grupo(clave: str) -> str:
     return unicodedata.normalize("NFKD", clave).encode("ascii", "ignore").decode()[:64]
 
 
-def carga(a: dict, silencio: bool) -> str:
+def carga(a: dict, silencio: bool, partes: list[str] | tuple = ()) -> str:
+    """`partes`: lo que ha dicho ese aparato. «sirena», si su Hogar lleva el sonido de la alarma; «critico», si Apple y la persona
+    dejan que suene aunque esté en silencio o en No molestar. Lo mismo hace Home Assistant."""
+    critico = a["urgente"] and "critico" in partes and (a["categoria"] == "humo" or a["clave"] == SALTA)
     aps = {"alert": {"title": a["titulo"], "body": a["cuerpo"]}, "thread-id": a["categoria"],
            "interruption-level": "passive" if silencio else ("time-sensitive" if a["urgente"] else "active")}
     if not silencio:
-        aps["sound"] = "default"
+        aps["sound"] = "alarma.caf" if a["urgente"] and a["clave"] == SALTA and "sirena" in partes else "default"
+    if critico:
+        aps["interruption-level"] = "critical"
+        aps["sound"] = {"critical": 1, "name": aps["sound"], "volume": 1.0}
     for principio, botones in BOTONES.items():
         if a["clave"].startswith(principio):
             aps["category"] = botones
@@ -339,7 +347,7 @@ class Avisos:
                 continue
             if a["categoria"] == "personas" and a["persona"] and f"yo={a['persona']}" in partes:
                 continue                                # tus propias llegadas no se avisan
-            tocan.append((nombre, d, carga(a, (a.get("callado") or en_silencio(d["avisos"], hora)) and not a["urgente"])))
+            tocan.append((nombre, d, carga(a, (a.get("callado") or en_silencio(d["avisos"], hora)) and not a["urgente"], partes)))
 
         def uno(caso) -> tuple[str, bool | None]:
             nombre, d, cuerpo = caso
